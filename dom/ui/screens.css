@@ -1065,7 +1065,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 /* Beside the menu there is little room in a small window. */
 @media (min-width: 700px) and (max-width: 1240px) {
-   {
+  .title .tip {
     max-width: 19vw;
   }
 }
