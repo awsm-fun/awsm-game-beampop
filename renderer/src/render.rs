@@ -393,7 +393,7 @@ struct App {
     /// cleared by a reload.
     scene_used: bool,
     /// The frame-clock time this renderer stored for the attached app at the
-    /// start of the previous frame. This frame draws one step before it.
+    /// start of the previous frame.
     /// `None` right after attaching.
     published_frame_us: Option<u32>,
     /// Scene records still to be handed to the app. They are queued here and

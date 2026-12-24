@@ -155,15 +155,12 @@ sequenceDiagram
     Note over R: frame N starts (requestAnimationFrame)
     R->>B: store frame_time_us, bump frame_tick
     B-->>A: wake (Atomics.notify)
-    par app
-        A->>A: run the whole 1/120 s steps since frame N-1
-        A->>B: publish one snapshot per step, stamped with its time
-    and renderer
-        R->>R: advance the scene's clips and particles
-        R->>B: copy the two snapshots around (frame N-1 time minus one step)
-        R->>R: interpolate (lerp + slerp), then draw
-    end
+    A->>A: run the whole 1/120 s steps since frame N-1
+    A->>B: publish one snapshot per step, stamped with its time
+    B-->>R: wake (the renderer waits for this, 3 ms at most)
     A->>B: sleep on frame_tick (memory.atomic.wait32)
+    R->>B: copy the two snapshots around (frame N time minus one step)
+    R->>R: move the scene, interpolate (lerp + slerp), then draw
 ```
 
 This is Glenn Fiedler's ["Fix Your Timestep"](https://gafferongames.com/post/fix_your_timestep/)
@@ -171,8 +168,9 @@ split across two threads. The app always steps 1/120 s at a time
 (`APP_STEP_HZ` in `app/src/game/game.h`), as many steps as the time since
 the last frame pays for (`app/src/runtime/fixed_step.c`, gaps capped at
 100 ms), and stamps
-each snapshot with its moment on the frame clock. The renderer draws "previous
-frame time minus one step" between the two snapshots around it, so motion is
+each snapshot with its moment on the frame clock. The renderer waits for them,
+so that a key shows in the first frame after it, and draws "this
+frame's time minus one step" between the two snapshots around it, so motion is
 even whether a frame got one step or two. If the app has not published that
 far, the renderer holds the newest snapshot and Stats counts a late frame
 for the app.

@@ -2,6 +2,7 @@
 // is told.
 
 #include "game/harness.h"
+#include "game/pole.h"
 
 static harness h;
 
@@ -226,6 +227,23 @@ static void test_a_press_is_instant(void) {
     harness_close(&h);
 }
 
+// A press remembered from before overdrive must not fire by itself after it.
+static void test_overdrive_forgets_a_press(void) {
+    harness_stage(&h);
+    harness_key(&h, BRIDGE_KEY_SPACE, true);
+    harness_run(&h, 0.05f);
+    harness_key(&h, BRIDGE_KEY_SPACE, false);
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_step(&h);
+    CHECK(h.game->pole.state == POLE_CLIMBING && h.game->pole.again);
+    pole_start_overdrive(&h.runtime, h.game);
+    harness_forget(&h);
+    harness_run(&h, OVERDRIVE_TIME + 1.0f);
+    CHECK(h.fx[GAME_FX_FIRE] == 0);
+    CHECK(h.game->pole.state == POLE_READY);
+    harness_close(&h);
+}
+
 // Slow motion is for the world, never for the player.
 static void test_slow_motion_spares_the_pole(void) {
     harness_stage(&h);
@@ -377,6 +395,7 @@ int main(void) {
     test_moving();
     test_firing();
     test_a_press_is_instant();
+    test_overdrive_forgets_a_press();
     test_slow_motion_spares_the_pole();
     test_firing_starts_the_wave();
     test_pause();

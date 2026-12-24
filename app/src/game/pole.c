@@ -193,6 +193,7 @@ void pole_start_overdrive(runtime_state *runtime, game_state *game) {
     game_pole *pole = &game->pole;
     pole->overdrive = OVERDRIVE_TIME;
     pole->shot = false; // whatever was under way is no miss any more
+    pole->again = false;
     fx_play(runtime, GAME_FX_OVERDRIVE, pole->position, VEC3_UP, 1.0f, 0);
 }
 

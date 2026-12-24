@@ -9,8 +9,8 @@
 //!
 //! The renderer holds no application state of its own. At the start of each
 //! frame it stores the frame's time in the shared "bridge block" and wakes the
-//! app, which runs the fixed steps that time pays for. Then it copies the two
-//! published steps around one step before the PREVIOUS frame's time,
+//! app, which runs the fixed steps that time pays for, and waits for them. Then it copies the two
+//! published steps around one step before this frame's time,
 //! interpolates between them, moves the scene nodes the app has bound to pose
 //! slots, and draws (Fix Your Timestep, across two threads; see "Frame
 //! pacing" in `app/src/runtime/bridge.h`).
