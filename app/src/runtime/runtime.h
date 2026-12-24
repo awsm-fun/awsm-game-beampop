@@ -17,7 +17,7 @@
 //
 // ── The contract with your game (app/src/game/) ────────────────────────────
 //
-// Your game provides GAME_OBJECTS[] and the five game_* hooks declared below;
+// Your game provides GAME_OBJECTS[] and the seven game_* hooks declared below;
 // game.h provides GAME_OBJ_COUNT, game_state, APP_STEP_HZ and
 // GAME_RELOAD_SCENE_ON_HOT_SWAP. The game calls back only the runtime_*
 // functions in "The API your game calls".
@@ -53,7 +53,8 @@ typedef struct runtime_object_def {
 } runtime_object_def;
 
 // An object's pose, as the runtime knows it. The game reads it and, for a
-// driven object, writes `position`, `rotation` and `teleported`.
+// driven object, writes `position`, `rotation`, `size`, `params` and
+// `teleported`.
 typedef struct runtime_object {
     bool found; // the loaded scene has a node with this object's name
     // Jumped this step (rather than moved): tells the renderer not to glide
@@ -66,6 +67,10 @@ typedef struct runtime_object {
     vec3 start_position;
     quat start_rotation;
     vec3 scale;
+    // Published with the pose. `size` multiplies the authored scale (1 as
+    // loaded, 0 hides the object); `params` is for the renderer's stage.
+    float size;
+    float params[3];
 } runtime_object;
 
 // ── State ──────────────────────────────────────────────────────────────────
@@ -93,6 +98,10 @@ typedef struct runtime_state {
     // run loop while the panel has the app's breakdown open, and only then:
     // reading the clock a few times per step is not free.
     bool profile;
+
+    // The analogue stick as last reported: x to the right, y up.
+    float stick_x;
+    float stick_y;
 
     // Your game's own state. The runtime only hands it to the hooks.
     game_state game;
@@ -132,6 +141,14 @@ void game_scene_ready(runtime_state *runtime, game_state *game);
 // polled with runtime_key_held() in game_update().
 void game_key(runtime_state *runtime, game_state *game, uint32_t key, bool down);
 
+// The view was dragged by `dx`, `dy` CSS pixels or zoomed by `zoom`
+// (BRIDGE_EV_LOOK). Only called while the scene is ready.
+void game_look(runtime_state *runtime, game_state *game, float dx, float dy, float zoom);
+
+// The page asked for something (BRIDGE_EV_ACTION): `action` is one of your
+// GAME_ACTION_* ids. Also called before the scene is ready.
+void game_action(runtime_state *runtime, game_state *game, uint32_t action, float value);
+
 // One fixed step of `dt` seconds, while the scene is ready: your game loop.
 void game_update(runtime_state *runtime, game_state *game, float dt);
 
@@ -147,6 +164,16 @@ bool runtime_key_held(const runtime_state *runtime, uint32_t key);
 // Tells the page that something happened: `event` is one of your
 // GAME_EVENT_* ids, `where` a world position (dom/game.js gets both).
 void runtime_send_event(runtime_state *runtime, uint32_t event, vec3 where);
+
+// The same, with up to ten numbers of your own (record.f(4) and on in
+// dom/game.js).
+void runtime_send_event_values(runtime_state *runtime, uint32_t event, vec3 where,
+                               const float *values, uint32_t count);
+
+// Plays an effect in the renderer (BRIDGE_CMD_FX): `effect` is one of your
+// GAME_FX_* ids.
+void runtime_play_fx(runtime_state *runtime, uint32_t effect, vec3 where, vec3 direction,
+                     float size, uint32_t variant);
 
 // Asks the renderer to destroy everything in the scene and load it again from
 // scene.toml, without touching the GPU device or reloading the page

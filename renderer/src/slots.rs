@@ -25,8 +25,30 @@ use glam::{Quat, Vec3};
 use crate::bridge::{Sample, Snapshot};
 use crate::scene::SceneIndex;
 
-/// A world position and rotation.
-type Placement = (Vec3, Quat);
+/// What the app says about one object at the moment being drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub position: Vec3,
+    pub rotation: Quat,
+    /// Multiplies the authored scale. 0: the object is not there.
+    pub size: f32,
+    /// The game's own numbers, for the stage.
+    pub params: Vec3,
+}
+
+impl Placement {
+    fn blend(&self, to: &Self, alpha: f32) -> Self {
+        Self {
+            position: self.position.lerp(to.position, alpha),
+            rotation: self.rotation.slerp(to.rotation, alpha),
+            size: self.size + (to.size - self.size) * alpha,
+            params: self.params.lerp(to.params, alpha),
+        }
+    }
+}
+
+/// The smallest scale a node is given: a zero one has no inverse.
+const TINY: f32 = 1e-4;
 
 pub struct Slots {
     /// One entry per pose slot of the attached bridge; `None` while the app
@@ -62,6 +84,11 @@ impl Slots {
         }
         self.entries.clear();
         self.entries.resize_with(capacity, || None);
+    }
+
+    /// Where slot `index` was last drawn, once the app has moved it.
+    pub fn placement(&self, index: usize) -> Option<Placement> {
+        self.entries.get(index)?.as_ref()?.written
     }
 
     /// `BRIDGE_CMD_BIND`: the scene node named `node_hash` follows `slot`.
@@ -132,10 +159,7 @@ impl Slots {
             let newer = placement_in(sample.newer, index);
             let placement = match (older, newer) {
                 // The normal case: somewhere between two consecutive steps.
-                (Some((from, _)), Some((to, false))) => (
-                    from.0.lerp(to.0, sample.alpha),
-                    from.1.slerp(to.1, sample.alpha),
-                ),
+                (Some((from, _)), Some((to, false))) => from.blend(&to, sample.alpha),
                 // The next step is a teleport or has no pose for this slot:
                 // stay at the older pose rather than sweep towards it.
                 (Some((held, _)), _) => held,
@@ -148,9 +172,9 @@ impl Slots {
                 continue;
             }
             let transform = Transform {
-                translation: placement.0,
-                rotation: placement.1,
-                scale: slot.scale,
+                translation: placement.position,
+                rotation: placement.rotation,
+                scale: slot.scale * placement.size.max(TINY),
             };
             if let Err(err) = renderer.transforms.set_local(slot.transform, transform) {
                 // The transform no longer exists, which only a bug elsewhere
@@ -189,8 +213,20 @@ fn placement_in(snapshot: Option<Snapshot<'_>>, index: usize) -> Option<(Placeme
     let position = Vec3::from_array(pose.position);
     let rotation = Quat::from_array(pose.rotation);
     let length_squared = rotation.length_squared();
-    if !position.is_finite() || !length_squared.is_finite() || length_squared < 1e-12 {
+    let params = Vec3::from_array(pose.params);
+    if !position.is_finite()
+        || !length_squared.is_finite()
+        || length_squared < 1e-12
+        || !pose.scale.is_finite()
+        || !params.is_finite()
+    {
         return None;
     }
-    Some(((position, rotation.normalize()), pose.is_teleport()))
+    let placement = Placement {
+        position,
+        rotation: rotation.normalize(),
+        size: pose.scale,
+        params,
+    };
+    Some((placement, pose.is_teleport()))
 }

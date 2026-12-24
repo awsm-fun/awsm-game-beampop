@@ -1,0 +1,511 @@
+/* hud.css — the numbers around the arena, the controls line and the touch
+   controls. The sizes are those of docs/concept/gameplay.webp. */
+
+.hud {
+  position: absolute;
+  inset: 0;
+  text-shadow: 0 0 calc(6 * var(--u)) rgba(2, 0, 14, 0.9);
+  transition: opacity 0.25s ease;
+}
+
+/* A menu is up: the numbers step back, the results show their own. */
+[data-menu='pause'] .hud,
+[data-menu='options'] .hud,
+[data-menu='credits'] .hud {
+  opacity: 0.4;
+}
+
+[data-menu='results'] .hud {
+  opacity: 0;
+}
+
+.hud-corner {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  contain: layout;
+}
+
+.hud-score {
+  top: calc(var(--top) + 30 * var(--u));
+  left: calc(var(--left) + 38 * var(--u));
+  width: calc(420 * var(--u));
+}
+
+.hud-wave {
+  top: calc(var(--top) + 30 * var(--u));
+  right: calc(var(--right) + 44 * var(--u));
+  align-items: flex-end;
+}
+
+.hud-time {
+  right: calc(var(--right) + 44 * var(--u));
+  bottom: calc(var(--bottom) + 41 * var(--u));
+  align-items: flex-end;
+}
+
+.hud-value {
+  margin-top: calc(8 * var(--u));
+  font-size: calc(30.5 * var(--u));
+  line-height: 1.02;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
+}
+
+.hud-time .hud-value {
+  font-size: calc(28.5 * var(--u));
+}
+
+.hud-wave .hud-value {
+  display: flex;
+  align-items: center;
+}
+
+.slash {
+  margin: 0 0.1em 0 0.06em;
+}
+
+.endless {
+  width: 1.35em;
+  height: 1.35em;
+  margin: -0.2em 0 -0.2em 0.06em;
+}
+
+.hud-combo-box {
+  position: relative;
+  height: calc(26 * var(--u));
+  margin-top: calc(6 * var(--u));
+}
+
+.hud-combo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: calc(17.5 * var(--u));
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--yellow);
+  opacity: 0;
+  transform-origin: 0 50%;
+  transition: opacity 0.12s;
+}
+
+.hud-combo.on {
+  opacity: 1;
+}
+
+.hud-combo.max {
+  color: #fff;
+  text-shadow:
+    0 0 calc(10 * var(--u)) var(--yellow),
+    0 0 calc(3 * var(--u)) var(--yellow);
+}
+
+.hud-combo-lost {
+  color: var(--red);
+}
+
+/* The last ten seconds. */
+.hud-clock {
+  transform-origin: 100% 50%;
+}
+
+.hurry .label,
+.hurry .hud-clock {
+  color: var(--red);
+}
+
+.hurry .hud-clock {
+  text-shadow: 0 0 calc(10 * var(--u)) rgba(255, 59, 92, 0.5);
+}
+
+/* ── Hearts ── */
+
+.hud-hearts {
+  position: absolute;
+  left: calc(var(--left) + 38 * var(--u));
+  bottom: calc(var(--bottom) + 44 * var(--u));
+  display: flex;
+  gap: calc(9 * var(--u));
+}
+
+.heart {
+  position: relative;
+  width: calc(36 * var(--u));
+  height: calc(33 * var(--u));
+}
+
+.heart .icon {
+  position: absolute;
+  inset: 0;
+}
+
+.heart-full {
+  color: #00fdff;
+}
+
+.heart-line {
+  color: rgba(34, 236, 236, 0.55);
+  opacity: 0;
+}
+
+.heart.lost .heart-line {
+  opacity: 1;
+}
+
+.heart.lost .heart-full {
+  opacity: 0;
+}
+
+/* Beside them: what a heart gave. */
+.hud-note {
+  position: absolute;
+  left: calc(var(--left) + 176 * var(--u));
+  bottom: calc(var(--bottom) + 45 * var(--u));
+  font-size: calc(26 * var(--u));
+  line-height: 1.1;
+  color: var(--heart);
+  opacity: 0;
+}
+
+/* ── The controls line ── */
+
+.hud-hint {
+  position: absolute;
+  left: calc(50% + 4 * var(--u));
+  bottom: calc(var(--bottom) + 42 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(33 * var(--u));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  transition: opacity 1.2s ease;
+}
+
+.hint-keys {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  height: calc(38 * var(--u));
+  transition: opacity 0.8s ease;
+}
+
+.hint-keys em {
+  margin-left: calc(11 * var(--u));
+  font-style: normal;
+  font-size: calc(17 * var(--u));
+}
+
+.hint-keys.used {
+  opacity: 0.6;
+}
+
+.hud-hint.learned {
+  opacity: 0.32;
+}
+
+kbd {
+  display: grid;
+  place-items: center;
+  width: calc(32 * var(--u));
+  height: calc(35 * var(--u));
+  font: 500 calc(14.5 * var(--u)) / 1 'Montserrat', sans-serif;
+  background: rgba(2, 4, 18, 0.55);
+  border: calc(1.5 * var(--u)) solid #129c8f;
+  border-radius: calc(4 * var(--u));
+}
+
+kbd.wide {
+  width: calc(90 * var(--u));
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  border-color: #17b3a3;
+}
+
+.mouse {
+  display: inline-flex;
+  color: #e9edff;
+}
+
+.mouse svg {
+  width: calc(62 * var(--u));
+  height: calc(54 * var(--u));
+}
+
+.mouse-button {
+  fill: rgba(34, 236, 236, 0.75);
+  stroke: none;
+}
+
+.mouse-arrows {
+  stroke: var(--cyan);
+}
+
+.mouse + em {
+  margin-left: calc(6 * var(--u));
+}
+
+/* ── Bars: the Core, and overdrive ── */
+
+.bar-track {
+  position: relative;
+  height: max(4px, calc(5 * var(--u)));
+  margin-top: calc(8 * var(--u));
+  background: rgba(10, 4, 34, 0.75);
+  overflow: hidden;
+  clip-path: polygon(calc(5 * var(--u)) 0, 100% 0, calc(100% - 5 * var(--u)) 100%, 0 100%);
+}
+
+.bar-track i {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transition: transform 0.12s linear;
+}
+
+.hud-boss {
+  position: absolute;
+  top: calc(var(--top) + 30 * var(--u));
+  left: 50%;
+  width: min(calc(520 * var(--u)), 40vw);
+  transform: translateX(-50%);
+  text-align: center;
+  animation: appear 0.6s ease both;
+}
+
+.hud-boss .label {
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: var(--core);
+}
+
+.hud-boss .bar-track i {
+  background: linear-gradient(90deg, #6b3bff, var(--pink));
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+/* One part for each hit. */
+.hud-boss .bar-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(100% / var(--parts) - 2 * var(--u)),
+    var(--night) calc(100% / var(--parts) - 2 * var(--u)) calc(100% / var(--parts))
+  );
+}
+
+.hud-drive {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bottom) + 104 * var(--u));
+  width: calc(300 * var(--u));
+  transform: translateX(-50%);
+  text-align: center;
+  animation: appear 0.25s ease both;
+}
+
+.hud-drive .label {
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  color: var(--volt);
+}
+
+.hud-drive .bar-track i {
+  background: linear-gradient(90deg, #14c93a, #b6ff5a);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Touch ── */
+
+.touch {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+[data-input='touch'] .touch {
+  opacity: 1;
+  visibility: visible;
+}
+
+[data-input='touch'] .hud-hint,
+[data-input='pad'] .hud-hint {
+  display: none;
+}
+
+.stick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  /* At rest it waits in the corner, faint: "put your thumb here". */
+  transform: translate(calc(var(--left) + 96px), calc(100vh - var(--bottom) - 92px));
+  opacity: 0.4;
+}
+
+.stick::before,
+.stick i {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+}
+
+.stick::before {
+  inset: -58px;
+  border: 1.5px solid rgba(34, 236, 236, 0.55);
+  background: radial-gradient(circle, rgba(34, 236, 236, 0.02) 40%, rgba(34, 236, 236, 0.14) 100%);
+}
+
+.stick i {
+  inset: -25px;
+  border: 1.5px solid var(--cyan);
+  background: radial-gradient(circle at 38% 32%, rgba(160, 255, 255, 0.55), rgba(20, 110, 160, 0.45) 60%, rgba(10, 40, 90, 0.5));
+}
+
+.stick.on {
+  opacity: 0.9;
+}
+
+.fire,
+.pause-button {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.fire {
+  right: calc(var(--right) + 18px);
+  bottom: calc(var(--bottom) + 18px);
+  width: 132px;
+  height: 132px;
+}
+
+.fire svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fire-fill {
+  fill: rgba(22, 3, 52, 0.62);
+}
+
+.fire span {
+  position: relative;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+  text-shadow: 0 0 14px rgba(210, 75, 255, 0.95);
+}
+
+.fire.down {
+  transform: scale(0.94);
+}
+
+.fire.down .fire-fill {
+  fill: rgba(170, 60, 255, 0.6);
+}
+
+.pause-button {
+  top: calc(var(--top) + 6px);
+  right: calc(var(--right) + 8px);
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  color: var(--ice);
+}
+
+/* The thumbs are at the bottom: everything to read moves to the top. */
+[data-input='touch'] {
+  .hud-score,
+  .hud-wave,
+  .hud-time {
+    top: calc(var(--top) + 14px);
+    bottom: auto;
+    width: auto;
+  }
+
+  .hud-score {
+    left: calc(var(--left) + 16px);
+  }
+
+  .hud-wave {
+    right: calc(var(--right) + 62px);
+  }
+
+  .hud-time {
+    right: calc(var(--right) + 140px);
+  }
+
+  .hud-value {
+    margin-top: 6px;
+    font-size: 25px;
+  }
+
+  .hud-combo-box {
+    height: 20px;
+    margin-top: 32px;
+  }
+
+  .hud-combo {
+    font-size: 16px;
+  }
+
+  .hud-hearts {
+    top: calc(var(--top) + 66px);
+    bottom: auto;
+    left: calc(var(--left) + 16px);
+    gap: 6px;
+  }
+
+  .heart {
+    width: 22px;
+    height: 20px;
+  }
+
+  .hud-note {
+    top: calc(var(--top) + 64px);
+    bottom: auto;
+    left: calc(var(--left) + 106px);
+    font-size: 19px;
+  }
+
+  .hud-boss {
+    width: min(280px, 30vw);
+  }
+
+  .hud-drive {
+    bottom: calc(var(--bottom) + 24px);
+    width: min(230px, 26vw);
+  }
+}
+
+@media (orientation: portrait) {
+  [data-input='touch'] {
+    .hud-boss {
+      top: calc(var(--top) + 128px);
+      width: 62vw;
+    }
+
+    .hud-drive {
+      bottom: calc(var(--bottom) + 176px);
+      width: 56vw;
+    }
+
+    .stick {
+      transform: translate(calc(var(--left) + 92px), calc(100vh - var(--bottom) - 100px));
+    }
+  }
+}

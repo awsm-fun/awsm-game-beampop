@@ -1139,6 +1139,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "awsm-renderer",
+ "awsm-renderer-materials",
  "awsm-renderer-scene",
  "awsm-renderer-scene-loader",
  "awsm-renderer-settings",

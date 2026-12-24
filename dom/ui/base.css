@@ -1,0 +1,246 @@
+/* base.css — the colours, the letters and the size everything is measured in. */
+
+/* Only the letters the game uses (Latin). Licences: assets/fonts/. */
+@font-face {
+  font-family: 'Exo 2';
+  font-weight: 300;
+  font-display: swap;
+  src: url('../assets/fonts/exo-2-300.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  font-weight: 500;
+  font-display: swap;
+  src: url('../assets/fonts/montserrat-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/montserrat-700.woff2') format('woff2');
+}
+
+:root {
+  --night: #04010d;
+  --ink: #f4f0ff;
+  --soft: #b9b2d8;
+  --cyan: #22ecec;
+  --ice: #5ceff5;
+  --blue: #3aa0ff;
+  --violet: #a24bff;
+  --pink: #ff5df2;
+  --yellow: #f7ee1d;
+  --red: #ff3b5c;
+
+  /* The balls. */
+  --chrome: #d9e4ff;
+  --nova: #ffa01f;
+  --volt: #3dff4a;
+  --heart: #ff7ad9;
+  --core: #c98bff;
+
+  /* One pixel of a 1672 × 941 picture, which the screens are laid out on:
+     bigger on a big screen, and never so small that nobody can read it. */
+  --u: clamp(0.8px, min(100vw / 1672, 100vh / 941), 2.6px);
+
+  /* The logo stands at one place, on the loading screen and on the title. */
+  --logo-width: min(72vh, 90vw);
+  --logo-top: -0.6vh;
+
+  /* Clear of notches and rounded corners. */
+  --left: env(safe-area-inset-left, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+
+  color-scheme: dark;
+}
+
+@media (orientation: portrait) {
+  :root {
+    --logo-width: min(96vw, 70vh);
+    --logo-top: 9vh;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night);
+  color: var(--ink);
+  font: 500 calc(17 * var(--u)) / 1.45 'Montserrat', 'Avenir Next', 'Segoe UI', sans-serif;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: none;
+}
+
+/* Several rules below set `display`, which would beat the browser's own rule
+   for `hidden`. */
+[hidden] {
+  display: none !important;
+}
+
+/* The canvas fills the window; kit/settings.js sizes its backing store.
+   touch-action: none keeps a finger on it from scrolling the page. */
+#view {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+
+#view.dragging {
+  cursor: grabbing;
+}
+
+#ui,
+#game,
+#kit {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ?shot: the scene alone. */
+.shot #ui,
+.shot #loading.done {
+  display: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+a {
+  color: var(--ice);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(92, 239, 245, 0.4);
+}
+
+a:hover {
+  border-bottom-color: currentColor;
+}
+
+:focus {
+  outline: none;
+}
+
+.digits {
+  font-family: 'Exo 2', 'Avenir Next', sans-serif;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+.label {
+  font-size: max(11px, calc(15 * var(--u)));
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--cyan);
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.icon svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.paints {
+  position: absolute;
+}
+
+/* ── The logo ── */
+
+/* The picture is 1240 × 764. */
+.logo {
+  position: relative;
+  aspect-ratio: 1240 / 764;
+}
+
+.logo img,
+.logo-sweep,
+.logo-bolt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fine {
+  font-size: max(11.5px, calc(14 * var(--u)));
+  color: var(--soft);
+}
+
+/* ── Errors: above everything, readable, selectable ── */
+
+#error {
+  position: fixed;
+  inset: auto 16px 16px;
+  z-index: 40;
+  max-width: 720px;
+  max-height: 60vh;
+  margin: 0 auto;
+  padding: 18px 22px;
+  overflow: auto;
+  font-size: 14px;
+  background: #1a0512;
+  border: 1px solid var(--red);
+  border-radius: 4px;
+  box-shadow: 0 0 40px rgba(255, 59, 92, 0.25);
+}
+
+#error h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #ff8fa2;
+}
+
+#error p {
+  margin: 4px 0 12px;
+}
+
+#error pre {
+  margin: 0 0 14px;
+  max-height: 26vh;
+  overflow: auto;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #e6b9c6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.error-buttons {
+  display: flex;
+  gap: 10px;
+}

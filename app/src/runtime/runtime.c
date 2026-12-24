@@ -29,14 +29,39 @@ static void send_bind(runtime_state *runtime, uint32_t slot, const char *name) {
 }
 
 void runtime_send_event(runtime_state *runtime, uint32_t event, vec3 where) {
+    runtime_send_event_values(runtime, event, where, nullptr, 0);
+}
+
+void runtime_send_event_values(runtime_state *runtime, uint32_t event, vec3 where,
+                               const float *values, uint32_t count) {
+    assert(count <= 10);
     bridge_record rec = {.type = BRIDGE_APP_EVENT, .step = runtime->step};
     rec.u[0] = event;
     rec.f[1] = where.x;
     rec.f[2] = where.y;
     rec.f[3] = where.z;
+    for (uint32_t i = 0; i < count; ++i) {
+        rec.f[4 + i] = values[i];
+    }
     // A full ring means the page is not reading (a hidden tab, say). Missing
     // a HUD message is fine, so the result is not checked.
     (void)bridge_ring_push(bridge_get_ring(runtime->bridge, BRIDGE_RING_APP_TO_DOM), &rec);
+}
+
+void runtime_play_fx(runtime_state *runtime, uint32_t effect, vec3 where, vec3 direction,
+                     float size, uint32_t variant) {
+    bridge_record rec = {.type = BRIDGE_CMD_FX, .step = runtime->step};
+    rec.u[0] = effect;
+    rec.f[1] = where.x;
+    rec.f[2] = where.y;
+    rec.f[3] = where.z;
+    rec.f[4] = direction.x;
+    rec.f[5] = direction.y;
+    rec.f[6] = direction.z;
+    rec.f[7] = size;
+    rec.u[8] = variant;
+    // Only something to look at: a full ring just means one effect less.
+    (void)bridge_ring_push(bridge_get_ring(runtime->bridge, BRIDGE_RING_APP_TO_RENDERER), &rec);
 }
 
 // ── 1. The scene (renderer → app) ──────────────────────────────────────────
@@ -83,6 +108,7 @@ static void scene_node(runtime_state *runtime, const bridge_record *rec) {
         object->start_position = (vec3){rec->f[1], rec->f[2], rec->f[3]};
         object->start_rotation = (quat){rec->f[4], rec->f[5], rec->f[6], rec->f[7]};
         object->scale = (vec3){rec->f[8], rec->f[9], rec->f[10]};
+        object->size = 1.0f;
         object->position = object->start_position;
         object->rotation = object->start_rotation;
     }
@@ -152,6 +178,18 @@ static void read_input(runtime_state *runtime) {
         case BRIDGE_EV_KEY:
             key_event(runtime, rec.u[0], rec.u[1] != 0);
             break;
+        case BRIDGE_EV_LOOK:
+            if (runtime->scene_ready) {
+                game_look(runtime, &runtime->game, rec.f[0], rec.f[1], rec.f[2]);
+            }
+            break;
+        case BRIDGE_EV_STICK:
+            runtime->stick_x = rec.f[0];
+            runtime->stick_y = rec.f[1];
+            break;
+        case BRIDGE_EV_ACTION:
+            game_action(runtime, &runtime->game, rec.u[0], rec.f[1]);
+            break;
         default:
             break;
         }
@@ -196,6 +234,8 @@ static void publish_snapshot(runtime_state *runtime, uint32_t time_us) {
             .rotation = {object->rotation.x, object->rotation.y, object->rotation.z,
                          object->rotation.w},
             .flags = flags,
+            .scale = object->size,
+            .params = {object->params[0], object->params[1], object->params[2]},
         };
         object->teleported = false;
     }

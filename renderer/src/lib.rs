@@ -26,6 +26,7 @@
 //!   scene.
 //! * [`scene`] — loading the scene, its named nodes and its camera.
 //! * [`slots`] — which scene node each pose slot drives (`CMD_BIND`).
+//! * [`stage`] — the game's look: its meshes, materials and effects.
 //! * [`camera`] — the view, taken from the scene's camera node.
 //! * [`stats`] — the stats panel's frame phases and the C app's group.
 //! * [`page`] — messages to the page.
@@ -51,6 +52,7 @@ mod page;
 mod render;
 mod scene;
 mod slots;
+mod stage;
 mod stats;
 
 use wasm_bindgen::prelude::*;

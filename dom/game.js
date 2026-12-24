@@ -1,27 +1,33 @@
 // YOUR GAME: start here
 //
-// game.js — your game's side of the page: its name, the keys it listens to,
-// the HUD's controls line, and what the page does with the game's events.
-// The runtime (dom/runtime/main.js) owns the canvas, the workers and the
-// keyboard plumbing, and reads everything it needs to know about your game
-// from the exports below.
+// game.js — Beampop's side of the page: the title, the HUD, the menus, and
+// what a key, a finger or a gamepad means. The rules are the C app's
+// (app/src/game/); this file hears about them as events and answers with
+// actions. The tables both sides follow are in docs/design.md.
+//
+// The runtime (dom/runtime/main.js) owns the canvas and the workers, and
+// calls createGame() once.
 
 import { KEY } from './runtime/bridge.js';
+import { queryGet, queryHas, storageGet, storageSet } from './runtime/kit/kit-web.js';
+import { h } from './ui/dom.js';
+import { Hud } from './ui/hud.js';
+import { installInput } from './ui/input.js';
+import { Menus } from './ui/menus.js';
+import { Moments } from './ui/moments.js';
+import { BestScore, Options } from './ui/options.js';
+import { ACTION, EVENT, PHASE, PHASE_NAMES } from './ui/protocol.js';
+import { byeScreen, creditsScreen, optionsScreen, pauseScreen, resultsScreen, titleScreen } from './ui/screens.js';
 
-// The name the HUD and the "cannot start" screen go by.
-export const GAME_NAME = 'simple-multithreaded-c';
+export const GAME_NAME = 'Beampop';
 
-// Every localStorage key the page uses starts with this prefix (settings,
-// the stats panel). localStorage is shared by everything on the same origin
-// (every project under one domain, every app you run on localhost:8000), so
-// CHANGE IT when you start your own project from this template, or two
-// projects will overwrite each other's settings.
-export const STORAGE_PREFIX = 'awsm_simple_mt_c_';
+// Every localStorage key the page uses starts with this prefix: localStorage
+// is shared by everything on the same origin.
+export const STORAGE_PREFIX = 'beampop_';
 
-// KeyboardEvent.code → bridge key (BRIDGE_KEY_* in app/src/runtime/bridge.h).
-// Only these keys reach the game; what they do is decided in
-// app/src/game/game.c. Codes name physical keys, so W/A/S/D sit in the same
-// place on every keyboard layout.
+// KeyboardEvent.code → bridge key. Codes name physical keys, so W A S D sit in
+// the same place on every keyboard layout. Escape and Enter are not here: the
+// page answers them itself, with actions.
 export const KEY_CODES = {
   KeyW: KEY.W,
   KeyA: KEY.A,
@@ -31,30 +37,318 @@ export const KEY_CODES = {
   ArrowDown: KEY.DOWN,
   ArrowLeft: KEY.LEFT,
   ArrowRight: KEY.RIGHT,
-  KeyR: KEY.R,
   Space: KEY.SPACE,
 };
 
-// The HUD's second line, under the name.
-export const HUD_CONTROLS =
-  'W/A/S/D or arrows: move the ball · Space: put it back · R: reload the scene · F: fullscreen';
+// How long the end of a run is left to be seen before the results cover it.
+const RESULTS_DELAY_MS = { [PHASE.OVER]: 1100, [PHASE.WON]: 1500 };
 
-// What the HUD calls each game event. The ids are defined by the game
-// (GAME_EVENT_* in app/src/game/game.h); this page only gives them words.
-// Nothing checks these numbers against game.h: change them together.
-const GAME_EVENT_NAMES = {
-  1: 'ball put back', // GAME_EVENT_RESET
-  2: 'ball reached the edge', // GAME_EVENT_EDGE
-};
+const IN_PLAY = [PHASE.READY, PHASE.PLAYING, PHASE.CLEARED];
 
-// Called once per event the game sent (runtime_send_event in C), on the
-// frame after it. `record.u(0)` is the event id and `record.f(1..3)` the world
-// position it came with. `record` is reused for the next event, so copy out
-// what you keep. `hud.setEvent(text)` sets the HUD's "last event" line; a real
-// game would update its score or UI here.
-export function onGameEvent(record, hud) {
-  const id = record.u(0);
-  const name = GAME_EVENT_NAMES[id] ?? `event ${id}`;
-  const at = [record.f(1), record.f(2), record.f(3)].map((v) => v.toFixed(1)).join(', ');
-  hud.setEvent(`${name} at (${at})`);
+// `host` is what the runtime offers:
+//   canvas, layer                       the picture, and where everything over it goes
+//   bridge()                            the way to the game, or null while there is none
+//   openGraphics(), dialogOpen()        the kit's Settings dialog
+//   stats { isOpen, setOpen }           the kit's stats panel
+//   fullscreen { available, isOn, toggle, onChange }
+export function createGame(host) {
+  const storage = { get: storageGet, set: storageSet };
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const options = new Options({ prefix: STORAGE_PREFIX, storage, reducedMotion });
+  const best = new BestScore({ prefix: STORAGE_PREFIX, storage });
+  const wanted = Number.parseInt(queryGet('wave') ?? '', 10);
+  const firstWave = wanted >= 1 && wanted <= 99 ? wanted : 1;
+  const shot = queryHas('shot'); // pictures of the scene alone
+  document.body.classList.toggle('shot', shot);
+
+  let phase = PHASE.TITLE;
+  let shown = false; // the first picture is up
+  let run = { wave: 1, score: 0, best: 0 }; // the run going on: where it began, its score
+  let result = null;
+  let resultsTimer = 0;
+  let lastHud = { score: 0, combo: 1, wave: 1, waves: 5, hearts: 3, time: 0, overdrive: 0, boss: -1 };
+
+  const action = (id, value = 0) => host.bridge()?.sendAction(id, value) ?? false;
+
+  // ── Screens ──
+
+  const screens = h('div', { class: 'screens' });
+  const hud = new Hud();
+  const moments = new Moments({ calm: () => options.get('calm') });
+  const playing = () => shown && IN_PLAY.includes(phase) && menus.top === null;
+  const menus = new Menus({
+    onChange(top) {
+      if (top !== null) input.release();
+      document.body.dataset.menu = top ?? '';
+    },
+  });
+  // The numbers last: the colour at the edge of the screen never covers them.
+  host.layer.append(moments.root, hud.root);
+
+  const input = installInput({
+    canvas: host.canvas,
+    root: host.layer,
+    menus,
+    keyCodes: KEY_CODES,
+    fireKey: KEY.SPACE,
+    send: {
+      key: (key, down) => host.bridge()?.sendKey(key, down) ?? false,
+      look: (dx, dy, zoom) => host.bridge()?.sendLook(dx, dy, zoom),
+      stick: (x, y) => host.bridge()?.sendStick(x, y),
+      fire: (down) => action(ACTION.FIRE, down ? 1 : 0),
+    },
+    playing,
+    dialogOpen: host.dialogOpen,
+    onPause: pause,
+    onUsed: (what) => hud.used(what),
+  });
+  host.layer.append(screens);
+
+  const title = titleScreen({
+    menus,
+    startWave: firstWave,
+    onStart: () => start(firstWave),
+    onOptions: () => menus.open('options'),
+    onQuit: () => menus.open('bye'),
+  });
+  const pauseMenu = pauseScreen({
+    menus,
+    onResume: () => action(ACTION.PAUSE, 0),
+    onRestart: () => start(run.wave),
+    onOptions: () => menus.open('options'),
+    onQuit: quit,
+  });
+  const optionsMenu = optionsScreen({ menus, options, host });
+  const credits = creditsScreen({ menus });
+  const results = resultsScreen({
+    menus,
+    onAgain: () => start(run.wave),
+    onContinue: () => action(ACTION.CONTINUE),
+    onTitle: quit,
+  });
+  const bye = byeScreen({ menus });
+  for (const { root } of [title, results, pauseMenu, optionsMenu, credits, bye]) screens.append(root);
+  title.setBest(best.value);
+
+  // ── What the player asks for ──
+
+  function start(wave) {
+    keepBest();
+    run = { wave, score: 0, best: best.value };
+    result = null;
+    hud.reset();
+    moments.clear();
+    action(ACTION.START, wave);
+  }
+
+  function pause() {
+    if (IN_PLAY.includes(phase)) action(ACTION.PAUSE, 1);
+  }
+
+  function quit() {
+    keepBest();
+    action(ACTION.QUIT);
+  }
+
+  // A run left half way counts too. One that began at a later wave (?wave=3)
+  // does not: it is for trying things.
+  function keepBest() {
+    if (run.wave !== 1) return false;
+    const isBest = best.offer(run.score);
+    if (isBest) title.setBest(best.value);
+    return isBest;
+  }
+
+  // Another window or tab: the arena waits. (Pictures and tests don't.)
+  const away = () => {
+    input.release();
+    if (!shot) pause();
+  };
+  window.addEventListener('blur', away);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) away();
+  });
+  // Escape leaves fullscreen and the page never sees that key.
+  host.fullscreen.onChange((active, { byPage }) => {
+    if (!active && !byPage) pause();
+  });
+
+  // ── What the page tells the game ──
+
+  const SETTINGS = {
+    sensitivity: () => action(ACTION.SENSITIVITY, options.get('sensitivity')),
+    invert: () => action(ACTION.INVERT, options.get('invert') ? 1 : 0),
+    shake: () => action(ACTION.SHAKE, options.get('shake')),
+    calm: () => document.body.classList.toggle('calm', options.get('calm')),
+  };
+  options.onChange((name) => SETTINGS[name]());
+
+  const resized = () => {
+    const width = Math.max(window.innerWidth, 1);
+    const height = Math.max(window.innerHeight, 1);
+    moments.resize(width, height);
+    action(ACTION.ASPECT, width / height);
+  };
+  window.addEventListener('resize', resized);
+
+  // ── What the game tells the page ──
+
+  function setPhase(next, wave) {
+    const before = phase;
+    phase = next;
+    if (shown) document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
+    const inRun = phase !== PHASE.TITLE;
+    hud.show(inRun);
+    input.showTouch(IN_PLAY.includes(phase));
+    clearTimeout(resultsTimer);
+
+    if (phase !== PHASE.PAUSED) menus.close('pause');
+    if (phase !== PHASE.OVER && phase !== PHASE.WON) menus.close('results');
+
+    switch (phase) {
+      case PHASE.TITLE:
+        moments.clear();
+        // Everything on top of the title goes, but not the title itself.
+        if (menus.has('title')) break;
+        menus.closeAll();
+        if (shown) menus.open('title');
+        break;
+      case PHASE.READY:
+        menus.closeAll();
+        result = null;
+        if (before !== PHASE.PAUSED) moments.waveStart(wave);
+        break;
+      case PHASE.PLAYING:
+      case PHASE.CLEARED:
+        menus.closeAll();
+        break;
+      case PHASE.PAUSED:
+        menus.open('pause');
+        break;
+      default: // over or won
+        resultsTimer = setTimeout(showResults, RESULTS_DELAY_MS[phase]);
+    }
+  }
+
+  function showResults() {
+    if (phase !== PHASE.OVER && phase !== PHASE.WON) return;
+    // The phase can arrive a moment before the numbers.
+    if (result === null) {
+      resultsTimer = setTimeout(showResults, 100);
+      return;
+    }
+    run.score = Math.max(run.score, result.score);
+    keepBest();
+    const isBest = run.wave === 1 && result.score > run.best;
+    results.open(result, { isBest, record: run.best });
+  }
+
+  // `record.u(0)` is the event's id, `f(1..3)` a place in the arena, `f(4)`
+  // and on its values. `record` is reused: nothing here keeps it.
+  function onEvent(record) {
+    const v = (i) => record.f(4 + i);
+    switch (record.u(0)) {
+      case EVENT.HUD:
+        lastHud = {
+          score: v(0),
+          combo: Math.round(v(1)),
+          wave: Math.round(v(2)),
+          waves: Math.round(v(3)),
+          hearts: Math.round(v(4)),
+          time: v(5),
+          overdrive: v(6),
+          boss: v(7),
+        };
+        hud.update(lastHud);
+        if (phase !== PHASE.TITLE) run.score = lastHud.score;
+        break;
+      case EVENT.PHASE:
+        setPhase(Math.round(v(0)), Math.round(v(1)));
+        break;
+      case EVENT.POP:
+        moments.pop({
+          x: v(0),
+          y: v(1),
+          points: v(2),
+          combo: Math.round(v(3)),
+          kind: Math.round(v(4)),
+          size: Math.round(v(5)),
+          time: performance.now() / 1000,
+        });
+        break;
+      case EVENT.MISS:
+        hud.comboLost(Math.round(v(0)));
+        break;
+      case EVENT.HURT:
+        moments.hurt();
+        if (Math.round(v(1)) === 1) moments.timeUp();
+        if (document.body.dataset.input === 'touch' && !options.get('calm')) navigator.vibrate?.(40);
+        break;
+      case EVENT.HEAL:
+        hud.healed(v(1));
+        break;
+      case EVENT.CLEARED:
+        moments.cleared({ time: v(1), untouched: v(2) });
+        break;
+      case EVENT.RESULT:
+        result = {
+          score: v(0),
+          wave: Math.round(v(1)),
+          combo: Math.round(v(2)),
+          pops: Math.round(v(3)),
+          shots: v(4),
+          hits: v(5),
+          seconds: v(6),
+          won: v(7) > 0.5,
+        };
+        break;
+      case EVENT.JOINED:
+        moments.joined(Math.round(v(0)));
+        break;
+      default: // an event this page has no words for yet
+    }
+  }
+
+  SETTINGS.calm();
+  resized();
+
+  // For scripts and tests: start a wave, send any action, read the numbers.
+  window.__beampop = {
+    start,
+    action,
+    get hud() {
+      return { ...lastHud };
+    },
+  };
+
+  return {
+    onEvent,
+    // A game is there (after start-up, and after a swap): it knows nothing yet.
+    attached() {
+      input.forget();
+      for (const send of Object.values(SETTINGS)) send();
+      resized();
+    },
+    // The game is being replaced: the next one starts on its title.
+    detached() {
+      setPhase(PHASE.TITLE, 1);
+    },
+    // The scene is on screen.
+    ready() {
+      if (shown) return;
+      shown = true;
+      document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
+      if (phase === PHASE.TITLE) menus.open('title');
+    },
+    // One of the kit's dialogs came up (its advice can, in the middle of a run).
+    dialogOpened: pause,
+    // Whether the picture may change its size now: not while somebody plays.
+    calmMoment: () => phase !== PHASE.READY && phase !== PHASE.PLAYING,
+    inMenu: () => !IN_PLAY.includes(phase),
+    frame(dt) {
+      input.frame(dt);
+      hud.frame(dt);
+      results.frame(dt);
+    },
+  };
 }

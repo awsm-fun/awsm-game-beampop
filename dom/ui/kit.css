@@ -1,0 +1,304 @@
+/* kit.css — the renderer kit's own pieces (runtime/kit/) in the game's
+   colours: the Graphics dialog, the compiling overlay, the advice banner and
+   the stats panel. The kit makes the elements and names the classes. */
+
+/* ── Dialogs ── */
+
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  background: rgba(3, 0, 12, 0.72);
+  animation: screen-in 0.2s ease both;
+}
+
+/* Above the dialog whose change raised it. */
+.settings-overlay.compile-overlay {
+  z-index: 30;
+}
+
+.settings-modal {
+  position: relative;
+  width: min(470px, 92vw);
+  padding: 30px 32px 26px;
+  font-size: 14px;
+  background: #0a0222;
+  border: 1.5px solid var(--violet);
+  border-radius: 3px;
+  box-shadow:
+    0 0 50px rgba(162, 75, 255, 0.35),
+    inset 0 0 40px rgba(90, 40, 200, 0.18);
+}
+
+.settings-modal h2 {
+  margin: 0 0 20px;
+  font: 300 26px/1 'Exo 2', sans-serif;
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  text-align: center;
+  text-shadow: 0 0 16px var(--violet);
+}
+
+.dialog-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--soft);
+}
+
+.dialog-close:hover,
+.dialog-close:focus-visible {
+  color: #fff;
+}
+
+.dialog-close:focus-visible,
+.settings-select:focus-visible,
+.settings-auto:focus-visible,
+.notice-ok:focus-visible,
+.stats button:focus-visible,
+.tune-banner button:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 48px;
+}
+
+.settings-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.settings-row .res-slider {
+  flex: 1 1 100%;
+  width: 100%;
+  --track: linear-gradient(90deg, var(--blue), var(--violet), var(--pink));
+}
+
+.settings-auto,
+.settings-select,
+.notice-ok,
+.tune-banner-action,
+.tune-banner-dismiss {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--ice);
+  background: #120632;
+  border: 1.5px solid rgba(162, 75, 255, 0.6);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.settings-auto[aria-pressed='true'] {
+  color: #04121a;
+  background: var(--ice);
+  border-color: var(--ice);
+}
+
+.settings-hint,
+.notice-text {
+  margin: 16px 0 0;
+  font-size: 13px;
+  text-align: center;
+  color: var(--soft);
+}
+
+.notice-ok {
+  display: block;
+  margin: 18px auto 0;
+}
+
+/* The line under the compiling words: the same light as while loading. */
+.compile-overlay .settings-modal {
+  overflow: hidden;
+}
+
+.compile-overlay .settings-modal::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 30%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--pink), #fff, var(--pink), transparent);
+  animation: compiling 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes compiling {
+  to {
+    transform: translateX(233%);
+  }
+}
+
+.tune-banner {
+  bottom: calc(var(--bottom) + 96 * var(--u));
+  max-width: min(92vw, 34rem);
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: #0a0222;
+  border: 1.5px solid var(--violet);
+  border-radius: 3px;
+  box-shadow: 0 0 30px rgba(162, 75, 255, 0.3);
+  pointer-events: auto;
+}
+
+.tune-banner-dismiss {
+  color: var(--soft);
+  border-color: rgba(162, 75, 255, 0.3);
+}
+
+/* ── Stats ── */
+
+/* A lane is the GPU or a thread; each has one colour wherever it appears. */
+.stats {
+  --stats-num: #fff;
+  --stats-dim: #9d95c4;
+  --stats-line: rgba(162, 75, 255, 0.28);
+  position: fixed;
+  top: calc(var(--top) + 104 * var(--u));
+  right: calc(var(--right) + 12px);
+  z-index: 5;
+  min-width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 240 * var(--u));
+  padding: 8px 10px;
+  overflow-y: auto;
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  color: #cfc8ee;
+  background: rgba(8, 2, 26, 0.9);
+  border: 1px solid rgba(162, 75, 255, 0.45);
+  border-radius: 3px;
+  scrollbar-color: rgba(162, 75, 255, 0.5) transparent;
+  pointer-events: auto;
+}
+
+[data-lane='gpu'] {
+  --lane: var(--nova);
+}
+[data-lane='renderer'] {
+  --lane: var(--blue);
+}
+[data-lane='sim'] {
+  --lane: var(--volt);
+}
+[data-lane='page'] {
+  --lane: var(--soft);
+}
+
+/* A group's header is a button: it shows and hides the rows under it. */
+.stats-group,
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.stats-group {
+  width: 100%;
+  padding: 1px 4px;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+  color: var(--stats-num);
+}
+
+.stats-rows + .stats-group {
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid var(--stats-line);
+}
+
+.stats-group:hover {
+  background: rgba(162, 75, 255, 0.18);
+}
+
+.stats-name,
+.stats-value {
+  flex: none;
+  white-space: pre;
+}
+
+.stats-value {
+  margin-left: auto;
+}
+
+.stats-num {
+  color: var(--stats-num);
+}
+
+.stats-unit {
+  font-size: 11px;
+  color: var(--stats-dim);
+}
+
+.stats-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--lane);
+}
+
+.stats-bar {
+  display: inline-block;
+  width: 40px;
+  height: 4px;
+  margin-right: 10px;
+  overflow: hidden;
+  vertical-align: middle;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.stats-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--stats-dim);
+}
+
+.stats-bar.stats-warn > span {
+  background: var(--yellow);
+}
+
+.stats-bar.stats-over > span {
+  background: var(--red);
+}
+
+/* Each level of a breakdown sits a little further in, and is dimmer. */
+.stats-row {
+  padding: 0 4px 0 calc(4px + 2ch);
+}
+
+.stats-row.stats-nested {
+  padding-left: calc(4px + 4ch);
+  color: #b3abd6;
+}
+
+.stats-row.stats-nested-2 {
+  padding-left: calc(4px + 6ch);
+  color: var(--stats-dim);
+}
+
+.stats .stats-bad,
+.stats .stats-bad .stats-num,
+.stats .stats-bad .stats-unit {
+  color: #ff7a92;
+}

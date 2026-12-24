@@ -26,8 +26,8 @@ use awsm_renderer::web_global;
 use awsm_renderer::{AwsmRenderer, AwsmRendererBuilder, RendererLoadingPhase};
 use awsm_renderer_scene_loader::basis::{configure, BasisWorkerConfig};
 use awsm_renderer_settings::{
-    apply_anti_aliasing, apply_taa_scale, post_to_page, probe_gpu, AaMode, SettingsConfig,
-    SettingsOptions, SettingsToPage, SettingsToWorker,
+    apply_anti_aliasing, apply_taa_scale, post_to_page, probe_gpu, AaDefaults, AaMode,
+    SettingsConfig, SettingsOptions, SettingsToPage, SettingsToWorker,
 };
 use awsm_renderer_stats::{
     post_report, stats_logging, FrameInput, RendererTimings, StatsCollector, StatsToWorker,
@@ -42,6 +42,7 @@ use crate::early;
 use crate::page;
 use crate::scene::{self, SceneIndex};
 use crate::slots::Slots;
+use crate::stage::Stage;
 use crate::stats::{self, AppStats, Phase};
 
 /// The awsm-renderer release the vendored Basis transcoder files came with.
@@ -129,11 +130,19 @@ fn watch_device_lost(gpu: &awsm_renderer::core::renderer::AwsmRendererWebGpu) {
     });
 }
 
-/// The Settings this project offers: every anti-aliasing mode, TAA by
-/// default on a desktop and Off on a touch device or a software GPU, and the
-/// shared resolution policy (awsm-renderer-settings).
+/// The Settings this project offers: every anti-aliasing mode, and the shared
+/// resolution policy (awsm-renderer-settings). MSAA by default, also on a
+/// phone: this picture is thin bright lines on black that all move, which it
+/// keeps clean and sharp. Temporal modes have nothing steady to work with.
 fn settings_config() -> SettingsConfig {
-    SettingsConfig::default()
+    SettingsConfig {
+        defaults: AaDefaults {
+            desktop: AaMode::Msaa,
+            coarse: AaMode::Msaa,
+            software: AaMode::Off,
+        },
+        ..SettingsConfig::default()
+    }
 }
 
 /// Runs once, when the module starts: asks the GPU what the page needs to
@@ -368,6 +377,8 @@ struct App {
     performance: web_sys::Performance,
     scene: SceneIndex,
     slots: Slots,
+    /// The game's look. `None` only while a reload has failed.
+    stage: Option<Stage>,
     /// The absolute URL of the site root, ending in `/`: where the scene is
     /// loaded from, again on a reload.
     base_url: String,
@@ -451,6 +462,8 @@ impl App {
         ));
 
         let scene = scene::load(&mut renderer, base_url).await?;
+        page::post_progress("building the arena…");
+        let stage = Some(Stage::build(&mut renderer, &scene, base_url).await?);
         page::post_progress("starting render loop…");
 
         Ok(Self {
@@ -458,6 +471,7 @@ impl App {
             performance,
             scene,
             slots: Slots::new(0),
+            stage,
             base_url: base_url.to_owned(),
             bridge: None,
             scene_used: false,
@@ -558,6 +572,11 @@ impl App {
                         job = Some(Job::ReloadScene);
                         break;
                     }
+                    Command::Fx(event) => {
+                        if let Some(stage) = &mut self.stage {
+                            stage.play(&event);
+                        }
+                    }
                     Command::Unknown { kind } => {
                         if !self.warned_unknown_record {
                             self.warned_unknown_record = true;
@@ -575,6 +594,11 @@ impl App {
             let (sample, held) = bridge.sample_at(display_us);
             late = held;
             self.slots.apply(&mut self.renderer, &sample);
+        }
+        if let Some(stage) = &mut self.stage {
+            let (_, height) = self.renderer.gpu.canvas_size(false);
+            let dt = (dt_ms / 1000.0) as f32;
+            stage.update(&mut self.renderer, &self.slots, dt, height as f32);
         }
 
         lap(Phase::ReadApp);
@@ -795,12 +819,14 @@ impl App {
         // renderer.
         self.scene = SceneIndex::default();
         self.slots = Slots::new(capacity);
+        self.stage = None;
 
         // Before the load, so its pipeline compile includes this mode.
         if let Err(err) = self.renderer.set_anti_aliasing(anti_aliasing).await {
             page::post_error(&format!("restoring the anti-aliasing: {err}"));
         }
         self.scene = scene::load(&mut self.renderer, &self.base_url).await?;
+        self.stage = Some(Stage::build(&mut self.renderer, &self.scene, &self.base_url).await?);
         Ok(())
     }
 
