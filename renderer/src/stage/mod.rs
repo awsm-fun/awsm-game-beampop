@@ -726,6 +726,11 @@ impl Stage {
         });
     }
 
+    /// Simple reflections, for slow devices.
+    pub fn set_simple(&mut self, simple: bool) {
+        self.world.mode(simple);
+    }
+
     /// Shows this frame. After [`Slots::apply`], before `update_transforms`.
     pub fn update(&mut self, renderer: &mut AwsmRenderer, slots: &Slots, dt: f32, height: f32) {
         // A tab that was hidden comes back with a long frame.

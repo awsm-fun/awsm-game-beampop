@@ -70,6 +70,8 @@ struct State {
     pending_attach: Option<AttachRequest>,
     /// The latest anti-aliasing change that has not been applied yet.
     pending_anti_alias: Option<AaMode>,
+    /// Simple graphics (`simple`): how it stands, kept for a reload.
+    simple: bool,
     /// The latest TAA render scale the page's auto-tuner asked for
     /// (`taa-scale`), not applied yet.
     pending_taa_scale: Option<f32>,
@@ -90,6 +92,8 @@ struct State {
 enum Job {
     /// The page's Settings changed the anti-aliasing.
     AntiAlias(AaMode),
+    /// Simple reflections and no bloom, or everything.
+    Simple(bool),
     /// The app sent `BRIDGE_CMD_RELOAD_SCENE`.
     ReloadScene,
 }
@@ -237,6 +241,11 @@ pub fn resize(width: u32, height: u32) {
     });
 }
 
+/// `{type: 'simple', on}`: simple graphics, from the next frame on.
+pub fn simple(on: bool) {
+    STATE.with(|state| state.borrow_mut().simple = on);
+}
+
 /// The kit's messages from the page: `anti-alias` (the page's Settings
 /// changed the mode; applied by the next frame, or once start-up has
 /// finished, and a newer change replaces one not applied yet), `taa-scale`
@@ -320,6 +329,7 @@ fn on_frame(frame_ms: f64) {
             pending_attach,
             pending_anti_alias,
             pending_taa_scale,
+            simple,
             busy,
             ..
         } = &mut *state;
@@ -338,6 +348,7 @@ fn on_frame(frame_ms: f64) {
         // scene reload is something the app asks for during one.
         let job = match pending_anti_alias.take() {
             Some(mode) => Job::AntiAlias(mode),
+            None if running.simple != *simple => Job::Simple(*simple),
             None => {
                 STATS.with_borrow_mut(|stats| running.frame(frame_ms, pending_attach, stats))?
             }
@@ -362,6 +373,7 @@ fn on_frame(frame_ms: f64) {
 async fn run_job(mut app: App, job: Job) {
     match job {
         Job::AntiAlias(mode) => app.apply_anti_aliasing(mode).await,
+        Job::Simple(on) => app.apply_simple(on).await,
         Job::ReloadScene => app.reload_scene().await,
     }
     STATE.with(|state| {
@@ -383,6 +395,8 @@ struct App {
     slots: Slots,
     /// The game's look. `None` only while a reload has failed.
     stage: Option<Stage>,
+    /// Whether the picture is the simple one (see [`simple`]).
+    simple: bool,
     /// The absolute URL of the site root, ending in `/`: where the scene is
     /// loaded from, again on a reload.
     base_url: String,
@@ -491,6 +505,7 @@ impl App {
             scene,
             slots: Slots::new(0),
             stage,
+            simple: false,
             base_url: base_url.to_owned(),
             bridge: None,
             scene_used: false,
@@ -767,6 +782,20 @@ impl App {
             .push_back(Record::scene_ready(nodes.len() as u32));
     }
 
+    /// [`Job::Simple`]: what a slow device can do without. Bloom alone is a
+    /// sixth of a frame's GPU time, and the lines glow by themselves too.
+    async fn apply_simple(&mut self, on: bool) {
+        self.simple = on;
+        if let Some(stage) = &mut self.stage {
+            stage.set_simple(on);
+        }
+        let mut post = self.renderer.post_processing.clone();
+        post.bloom = !on;
+        if let Err(err) = self.renderer.set_post_processing(post).await {
+            tracing::warn!("could not switch the bloom: {err}");
+        }
+    }
+
     /// [`Job::AntiAlias`]: applies an anti-aliasing change. Only the first
     /// switch to a given mode really compiles anything; the renderer keeps the
     /// pipelines of modes it has used, so switching back is quick. The page
@@ -838,6 +867,7 @@ impl App {
         self.scene = SceneIndex::default();
         self.slots = Slots::new(capacity);
         self.stage = None;
+        self.simple = false; // the scene brings its own bloom
 
         // Before the load, so its pipeline compile includes this mode.
         if let Err(err) = self.renderer.set_anti_aliasing(anti_aliasing).await {

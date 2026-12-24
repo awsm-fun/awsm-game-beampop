@@ -31,6 +31,7 @@ import { Bridge, RECORD } from './bridge.js';
 import { fatal, loadingDone, loadingDownload, loadingLog, loadingStart, loadingStep, showErrors } from './loading.js';
 import { Settings, resetSettingsIfAsked } from './kit/settings.js';
 import { Tuner } from './kit/tune.js';
+import { SlowDevice } from './slow.js';
 import { installStats } from './kit/stats.js';
 import { fullscreenAvailable, installFullscreen, isFullscreen, toggleFullscreen } from './kit/fullscreen.js';
 
@@ -130,6 +131,8 @@ function main() {
   const renderer = new Worker('renderer/worker.js', { type: 'module' });
   let settings = null; // once `settings-options` is in
   let tuner = null; // likewise
+  let slowDevice = null; // likewise
+  let simple = false; // what the renderer was told last
   let size = null; // the canvas's backing-store size the renderer has
   renderer.addEventListener('message', (event) => {
     const msg = event.data;
@@ -145,6 +148,7 @@ function main() {
       // new size is a hitch. What a frame costs on the title is not what it
       // costs in play, so it hears which of the two this is.
       tuner?.report(msg, game.calmMoment(), game.inMenu() ? 'menu' : 'play');
+      if (game.inMenu()) slowDevice?.menu();
       return;
     }
     switch (msg?.type) {
@@ -210,20 +214,20 @@ function main() {
     );
     // The kit's resolution auto-tuner (kit/tune.js): it follows the GPU
     // from the stats reports, never moves a resolution the user chose, and
-    // under TAA moves TAA's render scale (`taa-scale`) before the canvas. It
-    // shows the kit's own banner (kit/tune-banner.js, `.tune-banner` in
-    // ui/kit.css) when it runs out of levers, or when frames are missed at a
-    // resolution the user chose.
+    // under TAA moves TAA's render scale (`taa-scale`) before the canvas. When
+    // that is not enough, or not allowed, slow.js decides what happens.
+    const slow = new SlowDevice({
+      settings,
+      container: kitLayer,
+      simplify: () => game.simplify(),
+    });
+    slowDevice = slow;
     tuner = new Tuner({
       settings,
       post: (msg) => renderer.postMessage(msg),
       log: (line) => console.info(`[tune] ${line}`),
-      banner: {
-        container: kitLayer,
-        settingsLabel: 'Graphics',
-        strugglingText: 'The game runs slowly here, even at the lowest resolution. Lighter anti-aliasing may help.',
-        slowText: 'Your resolution ({scale}%) is too heavy for smooth play here. About {suggested}% fits.',
-      },
+      banner: slow,
+      onStruggling: () => slow.struggling(),
     });
     settings.start({
       // A new backing-store size: the window was resized, or the resolution
@@ -344,6 +348,12 @@ function main() {
     openGraphics: () => settings?.open(),
     dialogOpen,
     stats,
+    setSimple(on) {
+      if (on === simple) return;
+      simple = on;
+      renderer.postMessage({ type: 'simple', on });
+      tuner?.costChanged(); // it may find room for more pixels now
+    },
     fullscreen: {
       available: fullscreenAvailable(),
       isOn: isFullscreen,

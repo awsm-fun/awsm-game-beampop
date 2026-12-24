@@ -14,6 +14,7 @@ const BP_SPINS: u32 = 72u;      // quaternion
 const BP_RIPPLES: u32 = 104u;   // xyz centre, w age 0..1
 const BP_RIPPLES_B: u32 = 128u; // plane, size, kind, seed
 const BP_RIPPLE_MAX: u32 = 24u;
+const BP_MODE: u32 = 152u;      // simple
 
 fn bp_w(m: MaterialData, i: u32) -> vec4<f32> {
     return extras_load_vec4_f32(m.world_offset + i * 4u);
@@ -33,6 +34,10 @@ fn bp_sweep(m: MaterialData) -> vec4<f32> { return bp_w(m, 4u); } // xz centre, 
 fn bp_main(m: MaterialData) -> vec3<f32> { return bp_w(m, 5u).rgb; }
 fn bp_accent(m: MaterialData) -> vec3<f32> { return bp_w(m, 6u).rgb; }
 fn bp_hot(m: MaterialData) -> vec3<f32> { return bp_w(m, 7u).rgb; }
+
+// Simple reflections, for slow devices: chosen in the options, or by the game
+// when nothing else helps.
+fn bp_simple(m: MaterialData) -> bool { return bp_w(m, BP_MODE).x > 0.5; }
 
 // ── Noise ──────────────────────────────────────────────────────────────────
 
@@ -359,6 +364,7 @@ fn bp_floor_light(m: MaterialData, p: vec3<f32>, px: f32) -> vec3<f32> {
 // is, as the angle it scatters over. `pole`: 0 for the pole's own parts.
 // `studio`: see bp_sky.
 fn bp_trace(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, skip: i32, blur: f32, pole: f32, studio: f32) -> vec3<f32> {
+    let simple = bp_simple(m);
     var hit = vec2<f32>(1e6, -1.0);
     if (skip > -2) { hit = bp_hit_ball(m, ro, rd, skip); }
     let far = select(80.0, hit.x, hit.y >= 0.0);
@@ -385,7 +391,7 @@ fn bp_trace(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, skip: i32, blur: f32,
         soft = 0.06 + blur;
         gain = far_ball.frame;
         sky = vec3<f32>(0.1 + blur, 1.0, far_ball.sky);
-    } else {
+    } else if (!simple) {
         // Leaving the box through a wall: its rings.
         let h = bp_half(m);
         if (all(abs(ro.xz) < h.xz + 0.01) && ro.y < h.y) {
@@ -413,7 +419,7 @@ fn bp_trace(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, skip: i32, blur: f32,
     // Once for the ray and once for what is left of it, with one call.
     for (var i = 0u; i < 2u; i++) {
         let again = i == 1u;
-        if (again && gain <= 0.0) { break; }
+        if (again && (simple || gain <= 0.0)) { break; }
         col += bp_frame(m, select(ro, start, again), select(rd, dir, again), select(tmax, reach, again), select(blur, soft, again)) * select(1.0, gain, again);
     }
     if (sky.z > 0.0) { col += bp_sky(m, dir, sky.x, sky.y) * sky.z; }

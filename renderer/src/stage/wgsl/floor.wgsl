@@ -5,6 +5,9 @@ let v = input.surface_to_camera;
 let h = bp_half(m);
 let time = bp_time(m);
 let past = length(max(abs(p.xz) - h.xz, vec2<f32>(0.0)));
+// Out there it is black: nothing to work out.
+if (past > 40.0) { return OpaqueShadingOutput(vec3<f32>(0.0), 1.0); }
+let simple = bp_simple(m);
 let far = exp(-past * 0.045) * (1.0 - smoothstep(26.0, 40.0, past));
 let ndv0 = clamp(v.y, 0.05, 1.0);
 let px = bp_pixel(m, p) / mix(ndv0, 1.0, 0.5);
@@ -28,7 +31,9 @@ let ndv = clamp(dot(n, v), 0.0, 1.0);
 let blur = 0.004 + rough * 0.085 + cut * 0.06;
 let mirror = mix(0.30, 0.15, smoothstep(0.1, 0.8, rough)) + 0.70 * bp_pow(1.0 - ndv, 3.2);
 
-var col = bp_trace(m, p + vec3<f32>(0.0, 0.004, 0.0), r, -1, blur, 1.0, 0.0) * mirror * mix(1.0, 0.25, cut) * (1.0 - wear.g * 0.35);
+var seen = vec3<f32>(0.0);
+if (!simple || past < 9.0) { seen = bp_trace(m, p + vec3<f32>(0.0, 0.004, 0.0), r, -1, blur, 1.0, 0.0); }
+var col = seen * mix(1.0, 1.0 - smoothstep(5.0, 9.0, past), select(0.0, 1.0, simple)) * mirror * mix(1.0, 0.25, cut) * (1.0 - wear.g * 0.35);
 // Light that spills onto it.
 col += bp_floor_light(m, p, px) * mix(1.0, 0.4, cut);
 let foot = bp_pole(m);

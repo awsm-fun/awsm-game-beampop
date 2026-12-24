@@ -18,6 +18,7 @@ export function defaultOptions(reducedMotion = false) {
     invert: false,
     shake: reducedMotion ? 0 : 1,
     calm: reducedMotion, // reduced flashes
+    simple: false, // simple graphics, for slow devices
   };
 }
 

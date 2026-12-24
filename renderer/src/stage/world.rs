@@ -14,7 +14,8 @@ const LOOK: usize = 40;
 const SPIN: usize = 72;
 const RIPPLE: usize = 104;
 const RIPPLE_B: usize = 128;
-const VEC4S: usize = RIPPLE_B + RIPPLES;
+const MODE: usize = RIPPLE_B + RIPPLES;
+const VEC4S: usize = MODE + 1;
 
 pub struct World {
     rows: Vec<Vec4>,
@@ -53,6 +54,11 @@ impl World {
     /// `half`: half the width, the height and half the depth of the arena.
     pub fn arena(&mut self, half: Vec3, balls: usize) {
         self.rows[3] = half.extend(balls as f32);
+    }
+
+    /// `simple`: leave out what costs most and is missed least.
+    pub fn mode(&mut self, simple: bool) {
+        self.rows[MODE].x = f32::from(u8::from(simple));
     }
 
     /// A ring of light that runs outward from (`x`, `z`).

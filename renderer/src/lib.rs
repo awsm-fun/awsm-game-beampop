@@ -99,6 +99,12 @@ pub fn kit(message: JsValue) {
     render::kit_message(message);
 }
 
+/// `{type: 'simple', on}`: simple graphics, for slow devices.
+#[wasm_bindgen]
+pub fn simple(on: bool) {
+    render::simple(on);
+}
+
 /// `{type: 'attach', memory, bridgePtr}`.
 #[wasm_bindgen]
 pub fn attach(memory: JsValue, bridge_ptr: u32) {

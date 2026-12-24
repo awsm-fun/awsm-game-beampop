@@ -53,6 +53,7 @@ const IN_PLAY = [PHASE.READY, PHASE.PLAYING, PHASE.CLEARED];
 //   openGraphics(), dialogOpen()        the kit's Settings dialog
 //   stats { isOpen, setOpen }           the kit's stats panel
 //   fullscreen { available, isOn, toggle, onChange }
+//   setSimple(on)  simple graphics
 export function createGame(host) {
   const storage = { get: storageGet, set: storageSet };
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -129,7 +130,13 @@ export function createGame(host) {
   const title = titleScreen({
     menus,
     startWave: firstWave,
-    onStart: () => start(firstWave),
+    onStart: () => {
+      // On a phone the browser's own bars take a lot of the picture. It allows
+      // this only right after a press.
+      const { available, isOn, toggle } = host.fullscreen;
+      if (document.body.dataset.input === 'touch' && available && !isOn()) toggle();
+      start(firstWave);
+    },
     onOptions: () => menus.open('options'),
     onQuit: () => menus.open('bye'),
   });
@@ -201,12 +208,17 @@ export function createGame(host) {
   // ── What the page tells the game ──
 
   const SETTINGS = {
+    simple: () => host.setSimple(options.get('simple')),
     sensitivity: () => action(ACTION.SENSITIVITY, options.get('sensitivity')),
     invert: () => action(ACTION.INVERT, options.get('invert') ? 1 : 0),
     shake: () => action(ACTION.SHAKE, options.get('shake')),
     calm: () => document.body.classList.toggle('calm', options.get('calm')),
   };
   const SOUND_OPTIONS = ['sound', 'effects', 'music'];
+  let wantsFull = false; // the player turned simple graphics off again
+  options.onChange((name, value) => {
+    if (name === 'simple') wantsFull = !value;
+  });
   options.onChange((name) => (SOUND_OPTIONS.includes(name) ? setSound() : SETTINGS[name]()));
 
   const resized = () => {
@@ -371,6 +383,12 @@ export function createGame(host) {
     },
     // One of the kit's dialogs came up (its advice can, in the middle of a run).
     dialogOpened: pause,
+    // Too slow at the lowest resolution (dom/runtime/slow.js).
+    simplify() {
+      if (options.get('simple') || wantsFull) return false;
+      options.set('simple', true);
+      return true;
+    },
     // Whether the picture may change its size now: not while somebody plays.
     calmMoment: () => phase !== PHASE.READY && phase !== PHASE.PLAYING,
     inMenu: () => !IN_PLAY.includes(phase),

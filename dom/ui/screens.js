@@ -166,6 +166,8 @@ export function optionsScreen({ menus, options, host }) {
   host.fullscreen.onChange(() => fullscreen.show());
   const sound = toggle('Sound', 'M turns it on and off', () => options.get('sound'), (on) => options.set('sound', on));
   options.onChange((name) => name === 'sound' && sound.show()); // M works here too
+  const simple = toggle('Simple graphics', 'faster on slow devices', () => options.get('simple'), (on) => options.set('simple', on));
+  options.onChange((name) => name === 'simple' && simple.show()); // the game may do it itself
   const flag = (name, label, note) =>
     toggle(label, note, () => options.get(name), (on) => options.set(name, on)).row;
   const root = screen(
@@ -187,6 +189,7 @@ export function optionsScreen({ menus, options, host }) {
         slider(options, 'shake', 'Camera shake'),
         flag('calm', 'Reduced flashes', 'softer screen effects'),
         optionRow('Graphics', 'resolution, anti-aliasing', graphics),
+        simple.row,
         host.fullscreen.available ? fullscreen.row : null,
         stats.row,
       ),

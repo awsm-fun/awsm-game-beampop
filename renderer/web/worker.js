@@ -13,6 +13,7 @@
 //     { type: 'resize', width, height }                     →  resize(...)
 //     { type: 'attach', memory, bridgePtr }                 →  attach(...)
 //     { type: 'detach' }                                    →  detach()
+//     { type: 'simple', on }                                →  simple(...)
 //     { type: 'anti-alias', mode }, { type: 'taa-scale', scale },
 //     { type: 'stats-view', … }, { type: 'stats-page', … }  →  kit(message)
 //
@@ -61,7 +62,7 @@ function dropEarly(reason) {
 }
 self.dropEarlyAssets = dropEarly;
 
-let init, resize, attach, detach, kit;
+let init, resize, attach, detach, kit, simple;
 
 // The page does not wait for the wasm module before it starts sending, so
 // messages can arrive while the module is still downloading and compiling.
@@ -94,6 +95,9 @@ function deliver(message) {
             case 'stats-view':
             case 'stats-page':
                 kit(message);
+                break;
+            case 'simple':
+                simple(message.on);
                 break;
             case 'attach':
                 attach(message.memory, message.bridgePtr);
@@ -138,7 +142,7 @@ self.addEventListener('unhandledrejection', (event) => {
 // The bindings, then the module from the download started above.
 bindings
     .then((module) => {
-        ({ init, resize, attach, detach, kit } = module);
+        ({ init, resize, attach, detach, kit, simple } = module);
         return module.default({ module_or_path: wasmResponse });
     })
     .then(
