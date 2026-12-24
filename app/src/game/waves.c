@@ -18,8 +18,8 @@ static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
      .entries = {{.kind = BALL_CHROME, .size = BALL_L},
                  {.kind = BALL_CHROME, .size = BALL_L},
                  {.kind = BALL_NOVA, .size = BALL_M},
-                 {.at = 12.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 20.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 4.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 8.0f, .kind = BALL_HEART, .size = BALL_M}}},
     {.time = 90.0f,
      .count = 7,
      .entries = {{.kind = BALL_CHROME, .size = BALL_L},
@@ -27,8 +27,8 @@ static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
                  {.kind = BALL_CHROME, .size = BALL_M},
                  {.kind = BALL_CHROME, .size = BALL_M},
                  {.kind = BALL_NOVA, .size = BALL_M},
-                 {.at = 10.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 18.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 5.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M}}},
     {.time = 105.0f,
      .count = 8,
      .entries = {{.kind = BALL_CHROME, .size = BALL_XL},
@@ -36,16 +36,16 @@ static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
                  {.kind = BALL_CHROME, .size = BALL_M},
                  {.kind = BALL_NOVA, .size = BALL_M},
                  {.kind = BALL_NOVA, .size = BALL_M},
-                 {.at = 15.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 50.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 20.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 5.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 25.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M}}},
     {.time = 135.0f,
      .count = 5,
      .entries = {{.kind = BALL_CORE, .size = BALL_BOSS},
-                 {.at = 15.0f, .kind = BALL_NOVA, .size = BALL_M, .every = 20.0f},
-                 {.at = 25.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 70.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 35.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 8.0f, .kind = BALL_NOVA, .size = BALL_M, .every = 20.0f},
+                 {.at = 10.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 40.0f, .kind = BALL_VOLT, .size = BALL_M},
+                 {.at = 14.0f, .kind = BALL_HEART, .size = BALL_M}}},
 };
 
 // ── Without end ────────────────────────────────────────────────────────────
@@ -74,10 +74,10 @@ static void endless_plan(game_wave *plan, int number) {
     plan->time = 45.0f + 3.5f * (float)budget;
 
     // Helpers first: if the plan gets full, it is not these that stay out.
-    add(plan, (wave_entry){.at = 12.0f, .kind = BALL_VOLT, .size = BALL_M});
+    add(plan, (wave_entry){.at = 6.0f, .kind = BALL_VOLT, .size = BALL_M});
+    add(plan, (wave_entry){.at = 25.0f, .kind = BALL_VOLT, .size = BALL_M});
     add(plan, (wave_entry){.at = 50.0f, .kind = BALL_VOLT, .size = BALL_M});
-    add(plan, (wave_entry){.at = 95.0f, .kind = BALL_VOLT, .size = BALL_M});
-    add(plan, (wave_entry){.at = 30.0f, .kind = BALL_HEART, .size = BALL_M});
+    add(plan, (wave_entry){.at = 14.0f, .kind = BALL_HEART, .size = BALL_M});
 
     int spent = 0;
     if (number % CAMPAIGN_WAVES == 0) { // the boss is back

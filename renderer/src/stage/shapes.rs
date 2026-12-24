@@ -545,8 +545,8 @@ pub fn pillar() -> RawMeshData {
     shape.raw()
 }
 
-/// The carriage, 1.25 high: the hero. Its lower edge is at 0: that is where
-/// the beam ends. The game stops it below the cap.
+/// The carriage, 1.25 high: the hero. Its lower edge is at 0. The game
+/// stops it below the cap.
 pub fn carriage() -> RawMeshData {
     let mut shape = Shape::default();
     shape.lathe(

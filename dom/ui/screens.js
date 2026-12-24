@@ -15,7 +15,7 @@ const heading = (text, props = {}) => h('h2', { ...props, class: `heading ${prop
 
 const TIP_MS = 5200;
 const TIPS = [
-  'SPACE sends the cylinder to the other end. Always, at once.',
+  'One press sends the cylinder to the other end. Always, at once.',
   'Only the cylinder pops. The rest of the pole is your weak spot.',
   'It pops what is in its way, up and down.',
   'The pole turns red where a ball comes close.',

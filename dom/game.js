@@ -107,7 +107,7 @@ export function createGame(host) {
       key: (key, down) => host.bridge()?.sendKey(key, down) ?? false,
       look: (dx, dy, zoom) => host.bridge()?.sendLook(dx, dy, zoom),
       stick: (x, y) => host.bridge()?.sendStick(x, y),
-      fire: (down) => action(ACTION.FIRE, down ? 1 : 0),
+      flip: () => action(ACTION.FIRE, 1),
     },
     playing,
     dialogOpen: host.dialogOpen,

@@ -22,7 +22,7 @@ static void test_campaign(void) {
         CHECK_NEAR(harness_pose(&h, GAME_OBJ_STAGE).params[2], (float)(wave - 1), 0.0f);
         h.game->wave_clock = 16.0f;
         harness_step(&h);
-        CHECK(balls_of_kind(h.game, BALL_VOLT) == (wave >= 2 && wave <= 4 ? 1 : 0));
+        CHECK(balls_of_kind(h.game, BALL_VOLT) == (wave >= 2 ? 1 : 0));
         CHECK(balls_of_kind(h.game, BALL_NOVA) == (wave == 5 ? 1 : novas[wave - 1]));
         h.game->wave_clock = 46.0f;
         harness_step(&h);

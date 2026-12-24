@@ -78,10 +78,10 @@ A wave is over when no ball that can hurt you is left. Time up: you lose a heart
 | Wave | Time | Starts with | Joins later |
 | --- | --- | --- | --- |
 | 1 | 60 | 1 L | |
-| 2 | 75 | 2 L, 1 Nova | Volt after 12 s, Heart after 20 s |
-| 3 | 90 | 2 L, 2 M, 1 Nova | Volt after 10 s, Heart after 18 s |
-| 4 | 105 | 1 XL, 1 L, 1 M, 2 Nova | Volt after 15 s and 50 s, Heart after 20 s |
-| 5 | 135 | the Core | Nova after 15 s and then every 20 s (at most 1 at once), Volt after 25 s and 70 s, Heart after 35 s |
+| 2 | 75 | 2 L, 1 Nova | Volt after 4 s, Heart after 8 s |
+| 3 | 90 | 2 L, 2 M, 1 Nova | Volt after 5 s, Heart after 9 s |
+| 4 | 105 | 1 XL, 1 L, 1 M, 2 Nova | Volt after 5 s and 25 s, Heart after 9 s |
+| 5 | 135 | the Core | Nova after 8 s and then every 20 s (at most 1 at once), Volt after 10 s and 40 s, Heart after 14 s |
 
 After wave 5 you have won. "Keep going" plays on from wave 6 without end: each wave is made from a
 budget that grows, with a fixed seed per wave. The Core comes back in waves 10, 15 and so on.
@@ -161,7 +161,7 @@ Phases: 0 title, 1 get ready (1.8 s: balls form, the pole can move; from 0.7 s o
 | 2 | PAUSE | 1 pause, 0 go on |
 | 3 | QUIT | back to the title |
 | 4 | CONTINUE | after winning: go on without end |
-| 5 | FIRE | 1 pressed, 0 let go (touch button): only the press counts |
+| 5 | FIRE | 1: a press of the touch button or the gamepad |
 | 6 | ASPECT | width / height of the view |
 | 7 | SHAKE | camera shake 0..1 |
 | 8 | SENSITIVITY | camera drag speed, 1 = normal |

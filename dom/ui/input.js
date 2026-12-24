@@ -13,7 +13,7 @@ const REPEAT_FIRST = 0.38;
 const REPEAT_NEXT = 0.13;
 const PAD = { A: 0, B: 1, LEFT_TRIGGER: 6, RIGHT_TRIGGER: 7, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
-// send: { key(id, down), look(dx, dy, zoom), stick(x, y), fire(down) }
+// send: { key(id, down), look(dx, dy, zoom), stick(x, y), flip() }
 // playing(): whether the game takes input now
 // dialogOpen(): one of the kit's own dialogs is open and has the keyboard
 // onUsed(what): 'move', 'look' or 'fire' was used
@@ -185,26 +185,21 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     <path d="${OCTAGON}" class="fire-fill"/>
     <g fill="none" stroke="url(#beam-line)"><path d="${OCTAGON}" stroke-width="9" opacity=".1"/><path d="${OCTAGON}" stroke-width="5" opacity=".2"/>
     <path d="${OCTAGON}" stroke-width="1.6"/></g></svg><span>FLIP</span>`;
-  const fires = new Set(); // who holds the trigger: the button, the pad
-  const setFire = (who, down) => {
-    const before = fires.size > 0;
-    if (down) fires.add(who);
-    else fires.delete(who);
-    if (before === fires.size > 0) return;
-    send.fire(fires.size > 0);
-    if (down) onUsed('fire');
+  // Every press counts, also while another button is still down.
+  const flip = () => {
+    send.flip();
+    onUsed('fire');
   };
   fireButton.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     if (!playing()) return;
     fireButton.setPointerCapture(event.pointerId);
     fireButton.classList.add('down');
-    setFire('button', true);
+    flip();
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     fireButton.addEventListener(type, () => {
       fireButton.classList.remove('down');
-      setFire('button', false);
     });
   }
   fireButton.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -225,7 +220,6 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     const pad = [...(navigator.getGamepads?.() ?? [])].find((one) => one?.connected && one.mapping === 'standard');
     if (!pad) {
       // It was unplugged or fell asleep: what it held is let go.
-      setFire('pad', false);
       if (padStickOn) {
         stickX = 0;
         stickY = 0;
@@ -263,10 +257,8 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
       lookX += right.x * PAD_LOOK * dt;
       lookY -= right.y * PAD_LOOK * dt;
       zoom += (down.has(4) ? PAD_ZOOM * dt : 0) - (down.has(5) ? PAD_ZOOM * dt : 0);
-      // A press that chose something in a menu must be let go first.
-      if (pressed(PAD.A) || pressed(PAD.RIGHT_TRIGGER) || pressed(PAD.LEFT_TRIGGER)) setFire('pad', true);
+      if (pressed(PAD.A) || pressed(PAD.RIGHT_TRIGGER) || pressed(PAD.LEFT_TRIGGER)) flip();
     }
-    if (!down.has(PAD.A) && !down.has(PAD.RIGHT_TRIGGER) && !down.has(PAD.LEFT_TRIGGER)) setFire('pad', false);
     padDown = down;
   }
 
@@ -300,7 +292,6 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     pointers.clear();
     canvas.classList.remove('dragging');
     fireButton.classList.remove('down');
-    for (const who of [...fires]) setFire(who, false);
     lookX = 0;
     lookY = 0;
     zoom = 0;

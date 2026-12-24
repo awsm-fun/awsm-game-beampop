@@ -323,7 +323,11 @@ int main(int argc, char **argv) {
     CHECK(wins(3, 6, PLAYS) >= 3);
     CHECK(wins(5, 6, PLAYS) >= 2);
     // It takes more than to stand there.
-    CHECK(wins(5, 8, MASHES) <= 4);
+    int hammered = 0;
+    for (uint32_t i = 0; i < 6; ++i) {
+        hammered += play(1, CAMPAIGN_WAVES, 100u + i, MASHES).won;
+    }
+    CHECK(hammered <= 1);
     CHECK(wins(4, 8, WAITS) <= 3);
     return check_report();
 }
