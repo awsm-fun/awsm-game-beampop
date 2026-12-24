@@ -51,12 +51,15 @@ size, and always has the same speed over the floor, so a ball never runs out of 
 
 ## The pole
 
-- Radius for hits: 0.2 bare, 0.42 beam, 0.6 carriage. Speed 7.5 m/s, reached and lost in about 0.12 s.
+- Radius for hits: 0.2 bare, 0.42 beam, 0.6 carriage. Speed 8.5 m/s, reached and lost in 0.045 s: a key is a move.
 - The carriage is 1.25 high. Its lower edge travels from 0.5 to 4.7. It climbs at 22 m/s for as long
   as fire is held, and at least up to 2.0, so that a tap is a useful hop. Let go, or at the top after
-  0.15 s, it comes back at 15 m/s, still lit. Back at the foot it needs 0.08 s before it can climb
-  again, and 0.4 s after a climb that popped nothing: that is what makes aiming pay. Holding on
-  starts it again by itself.
+  0.15 s, it comes back just as fast, still lit.
+- **A press always acts at once.** At the foot it launches; on the way down it turns the carriage
+  around, up to 2.9 at most (from higher up, as soon as it is that low). After a climb that popped
+  nothing it needs 0.55 s of rest at the foot: until then a press only makes a hop to 1.3 (and
+  goes on up once rested, if held). That is what makes aiming pay: hammering away covers little.
+- Slow motion in the big moments slows the balls, never the pole.
 - Hurt: a heart is gone, the balls near by are pushed away, and for 2.2 s nothing can hurt you.
 - It hangs from a trolley on a bridge that runs along the top of the box. The game keeps it 0.7 from
   the walls.
@@ -147,7 +150,7 @@ is marked `teleported`.
 | 11 | FX | effect (the table above), screen x −1..1, size, variant, direction y. The same moment the stage gets it, for its sound. Not on the title |
 | 12 | MOTION | carriage height, its state, speed of the pole 0..1, screen x. 30 times a second during a run |
 
-Phases: 0 title, 1 get ready (2.2 s: balls form, the pole can move), 2 playing, 3 cleared (2.6 s),
+Phases: 0 title, 1 get ready (1.8 s: balls form, the pole can move; from 0.7 s on, firing starts the wave), 2 playing, 3 cleared (2.6 s),
 4 game over, 5 won, 6 paused.
 
 ### Actions (page → game), `GAME_ACTION_*`

@@ -11,6 +11,8 @@
 
 use std::collections::HashMap;
 
+use std::future::Future;
+
 use awsm_renderer::camera::{CameraKey, CameraParams};
 use awsm_renderer::transforms::{Transform, TransformKey};
 use awsm_renderer::AwsmRenderer;
@@ -73,28 +75,44 @@ impl SceneIndex {
     }
 }
 
-/// Fetches the bundle under `base_url` (the absolute URL of the site root,
-/// ending in `/`), loads it into the renderer, and indexes it.
-pub async fn load(renderer: &mut AwsmRenderer, base_url: &str) -> Result<SceneIndex, String> {
-    let bundle_url = format!("{base_url}bundle");
-    let scene_url = format!("{bundle_url}/scene.toml");
-
-    // The renderer built no pipelines yet, it only reserved them. Compiling
-    // them is GPU-driver work and fetching the scene is network work, so the
-    // two run side by side instead of one after the other.
+/// Fetches the scene under `base_url` (the absolute URL of the site root,
+/// ending in `/`), and whatever else `also` fetches, while the renderer's own
+/// pipelines compile: that is work for the GPU's driver and this is work for
+/// the network, so they run side by side.
+pub async fn fetch<T>(
+    renderer: &mut AwsmRenderer,
+    base_url: &str,
+    also: impl Future<Output = T>,
+) -> Result<(Scene, T), String> {
+    let scene_url = format!("{base_url}bundle/scene.toml");
     page::post_progress(
         "compiling core render pipelines + fetching scene… \
          (first visit can take a while — cached after)",
     );
-    let (compiled, scene) =
-        futures::join!(renderer.ensure_config_pipelines(), fetch_scene(&scene_url));
+    let (compiled, scene, also) = futures::join!(
+        renderer.ensure_config_pipelines(),
+        fetch_scene(&scene_url),
+        also
+    );
     let compiled =
         compiled.map_err(|err| format!("could not compile the render pipelines: {err}"))?;
-    let mut scene = scene?;
+    let scene = scene?;
     page::post_progress(&format!(
         "core pipelines ready ({compiled}) · scene parsed ({} nodes)",
         scene.nodes.len()
     ));
+    Ok((scene, also))
+}
+
+/// Loads a fetched scene into the renderer, and indexes it. This is where the
+/// pipelines compile, all in one go: also those for what was added to the
+/// renderer before.
+pub async fn load(
+    renderer: &mut AwsmRenderer,
+    base_url: &str,
+    mut scene: Scene,
+) -> Result<SceneIndex, String> {
+    let bundle_url = format!("{base_url}bundle");
 
     // The anti-aliasing is the page's choice (its Settings), and the renderer
     // already runs it. The loader applies the scene's authored anti-aliasing,

@@ -204,6 +204,7 @@ void bridge_snapshot_publish(bridge_header *bridge, bridge_snapshot_header *snap
     uint32_t version = atomic_load_explicit(&snapshot->version, memory_order_relaxed);
     atomic_store_explicit(&snapshot->version, version + 1u, memory_order_release);
     atomic_store_explicit(&bridge->latest_step, snapshot->step, memory_order_release);
+    emscripten_atomic_notify((void *)&bridge->latest_step, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
 }
 
 // ── Frame pacing ───────────────────────────────────────────────────────────

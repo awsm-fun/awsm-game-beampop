@@ -241,6 +241,7 @@ typedef enum style {
     PLAYS_CASUALLY,
     HOLDS,        // stands in the middle with the trigger held
     HOLDS_CORNER, // the same in a corner
+    MASHES,       // stands in the middle and hammers the trigger
     WAITS,        // stands there and lets them roll in
 } style;
 
@@ -265,6 +266,9 @@ static outcome play(int wave, int last, uint32_t seed, style how) {
         if (how == PLAYS || how == PLAYS_CASUALLY) {
             bot_step(step);
         } else {
+            if (how == MASHES && step % 10 == 0) {
+                harness_tap(&h, BRIDGE_KEY_SPACE);
+            }
             harness_step(&h);
         }
         step += 1;
@@ -307,6 +311,7 @@ static void print_table(int runs) {
     for (int wave = 1; wave <= CAMPAIGN_WAVES; ++wave) {
         print_row("holds", runs, wave, wave, HOLDS);
         print_row("in a corner", runs, wave, wave, HOLDS_CORNER);
+        print_row("mashes", runs, wave, wave, MASHES);
         print_row("waits", runs, wave, wave, WAITS);
     }
 }

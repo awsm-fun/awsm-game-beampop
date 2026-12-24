@@ -141,7 +141,8 @@ static constexpr int HEARTS_MAX = 3;
 static constexpr int COMBO_MAX = 9;
 static constexpr int CAMPAIGN_WAVES = 5;
 
-static constexpr float READY_TIME = 2.2f;
+static constexpr float READY_TIME = 1.8f;
+static constexpr float READY_LEAST = 0.7f; // from then on, firing starts the wave
 static constexpr float CLEARED_TIME = 2.6f;
 static constexpr float EXTRA_TIME = 30.0f; // after the time ran out
 
@@ -161,21 +162,24 @@ static constexpr float CORE_ARMOUR_TIME = 0.8f; // between two hits
 static constexpr float POLE_RADIUS = 0.2f;
 static constexpr float BEAM_RADIUS = 0.42f;
 static constexpr float POLE_MARGIN = 0.7f; // its foot stays this far from the walls
-static constexpr float POLE_SPEED = 7.5f;
-static constexpr float POLE_ACCEL_TIME = 0.12f;
+static constexpr float POLE_SPEED = 8.5f;
+static constexpr float POLE_ACCEL_TIME = 0.045f; // hardly there: a key is a move
 static constexpr float CARRIAGE_RADIUS = 0.6f;
 static constexpr float CARRIAGE_HEIGHT = 1.25f;
 static constexpr float CARRIAGE_LOW = 0.5f; // its lower edge, at rest
 static constexpr float CARRIAGE_HIGH = 4.7f;
 static constexpr float CARRIAGE_HOP = 2.0f; // a tap takes it at least up to here
 static constexpr float CARRIAGE_UP_SPEED = 22.0f;
-static constexpr float CARRIAGE_DOWN_SPEED = 15.0f;
+static constexpr float CARRIAGE_DOWN_SPEED = 22.0f;
 static constexpr float CARRIAGE_TOP_TIME = 0.15f;
 static constexpr float FIRE_REST_TIME = 0.08f;
-static constexpr float MISS_REST_TIME = 0.4f;    // the same after a climb that popped nothing
-static constexpr float FIRE_BUFFER_TIME = 0.25f; // how long an early tap is remembered
-static constexpr float HURT_TIME = 2.2f;         // nothing can hurt you again for so long
-static constexpr float PUSH_RADIUS = 4.0f;       // being hurt drives balls this near away
+static constexpr float MISS_REST_TIME = 0.55f; // the same after a climb that popped nothing
+// Pressed again on its way down, it goes back up at once, but only this far.
+static constexpr float CARRIAGE_RELAUNCH = 2.9f;
+// The same when nothing was popped, also from the foot until it is rested.
+static constexpr float CARRIAGE_TIRED = 1.3f;
+static constexpr float HURT_TIME = 2.2f;   // nothing can hurt you again for so long
+static constexpr float PUSH_RADIUS = 4.0f; // being hurt drives balls this near away
 
 static constexpr float CAMERA_FOV = 0.70f; // vertical, as the scene's camera has it
 
@@ -213,7 +217,10 @@ typedef struct game_pole {
     pole_state state;
     float carriage;  // height of its lower edge: from there down it is beam
     float rest;      // seconds left at the top, or before the next shot
-    float buffer;    // seconds an early tap is still good for
+    float reach;     // how high this climb may go
+    float hop;       // and how high it goes at least
+    float tired;     // seconds it still rests after a shot that popped nothing
+    bool again;      // pressed while it was too high to turn around
     float overdrive; // seconds left
     float hurt;      // seconds left in which nothing hurts
     bool shot;       // a shot is under way that counts as a miss if nothing pops

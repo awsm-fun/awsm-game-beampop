@@ -47,6 +47,11 @@ export class Sound {
     this.#engine.setLevel('music', on ? music : 0);
   }
 
+  // Something was pressed that the page has no event for: a gamepad's button.
+  wake() {
+    this.#engine.wake();
+  }
+
   ui(what) {
     this.#engine.play(`ui_${what}`);
   }

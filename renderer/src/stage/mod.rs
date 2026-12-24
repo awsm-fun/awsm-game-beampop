@@ -18,7 +18,7 @@
 mod materials;
 mod shapes;
 mod sparks;
-mod textures;
+pub mod textures;
 mod world;
 
 use awsm_renderer::core::pipeline::primitive::FrontFace;
@@ -30,6 +30,7 @@ use awsm_renderer::shadows::MeshShadowFlags;
 use awsm_renderer::transforms::{Transform, TransformKey};
 use awsm_renderer::AwsmRenderer;
 use awsm_renderer_materials::dynamic_layout::{FieldType, UniformValue};
+use awsm_renderer_scene::Scene;
 use glam::{Quat, Vec3, Vec4};
 
 use self::materials::{set_uniforms, Look, Paint};
@@ -274,6 +275,8 @@ struct Sweep {
 
 pub struct Stage {
     paints: Vec<Paint>,
+    /// What hangs from the scene's nodes, by their names.
+    hooks: Vec<(String, TransformKey)>,
     world: World,
     half: Vec3,
     time: f32,
@@ -300,15 +303,18 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// Makes everything. Call it when the scene has loaded; it commits.
-    pub async fn build(
+    /// Makes everything. Call it before the scene is loaded, which compiles the
+    /// pipelines, and [`Self::hang_on`] after.
+    pub fn build(
         renderer: &mut AwsmRenderer,
-        scene: &SceneIndex,
-        base_url: &str,
+        scene: &Scene,
+        images: textures::Images,
     ) -> Result<Self, String> {
         let arena = scene
-            .find(bridge_hash("Arena"))
-            .map(|i| scene.nodes()[i].world.scale)
+            .nodes
+            .iter()
+            .find(|node| node.name == "Arena")
+            .map(|node| Vec3::from(node.transform.scale))
             .ok_or("the scene has no node named Arena")?;
         let half = Vec3::new(arena.x * 0.5, arena.y, arena.z * 0.5);
 
@@ -317,7 +323,7 @@ impl Stage {
         world.pole(Vec3::ZERO, 0.0, 0.5, 0.0, 0.0);
         world.colors(THEMES[0][0], THEMES[0][1], THEMES[0][2]);
         let words = world.words().to_vec();
-        let textures = textures::load(renderer, base_url).await?;
+        let textures = textures::add(renderer, images)?;
         let mut paints = Vec::new();
         for look in &LOOKS {
             paints.push(Paint::register(renderer, look, &textures, &words)?);
@@ -325,6 +331,7 @@ impl Stage {
 
         let mut maker = Maker {
             renderer: &mut *renderer,
+            hooks: Vec::new(),
         };
         let solid = paints[SOLID].instance(maker.renderer);
         let glass = paints[GLASS].instance(maker.renderer);
@@ -369,7 +376,7 @@ impl Stage {
         }
 
         // The pole. The game moves the node it hangs from.
-        let pole = maker.node(scene, "Pole")?;
+        let pole = maker.hook("Pole");
         maker.under(pole, shapes::foot(), solid)?;
         maker.under(pole, shapes::rod(arena.y), solid)?;
         let trolley = maker.under(pole, shapes::trolley(), solid)?.0;
@@ -392,7 +399,7 @@ impl Stage {
         let ball_paint = paints[BALL].instance(maker.renderer);
         let mut balls = Vec::new();
         for i in 0..BALLS {
-            let node = maker.node(scene, &format!("Ball {i:02}"))?;
+            let node = maker.hook(&format!("Ball {i:02}"));
             let transform = maker
                 .renderer
                 .transforms
@@ -423,13 +430,10 @@ impl Stage {
         let spark_paint = paints[SPARK].instance(maker.renderer);
         let sparks = Sparks::build(maker.renderer, spark_paint, half)?;
 
-        renderer
-            .commit_load(|_| {})
-            .await
-            .map_err(|err| format!("could not finish the stage: {err}"))?;
-
+        let hooks = maker.hooks;
         Ok(Self {
             paints,
+            hooks,
             world,
             half,
             time: 0.0,
@@ -449,6 +453,23 @@ impl Stage {
             power: 0.0,
             power_goal: 1.0,
         })
+    }
+
+    /// Hangs the pole and the balls on the nodes the game moves.
+    pub fn hang_on(
+        &mut self,
+        renderer: &mut AwsmRenderer,
+        scene: &SceneIndex,
+    ) -> Result<(), String> {
+        for (name, hook) in self.hooks.drain(..) {
+            let node = scene
+                .find(bridge_hash(&name))
+                .ok_or_else(|| format!("the scene has no node named {name}"))?;
+            let node = scene.nodes()[node].transform;
+            renderer.transforms.set_parent(hook, Some(node));
+        }
+        renderer.update_transforms();
+        Ok(())
     }
 
     /// Something happened in the game (`BRIDGE_CMD_FX`).
@@ -912,14 +933,15 @@ fn place(renderer: &mut AwsmRenderer, key: TransformKey, at: Vec3, turn: Quat, s
 /// Shortens the making of meshes.
 struct Maker<'a> {
     renderer: &'a mut AwsmRenderer,
+    hooks: Vec<(String, TransformKey)>,
 }
 
 impl Maker<'_> {
-    fn node(&self, scene: &SceneIndex, name: &str) -> Result<TransformKey, String> {
-        scene
-            .find(bridge_hash(name))
-            .map(|i| scene.nodes()[i].transform)
-            .ok_or_else(|| format!("the scene has no node named {name}"))
+    /// Stands in for the node with this name until the scene is there.
+    fn hook(&mut self, name: &str) -> TransformKey {
+        let key = self.renderer.transforms.insert(Transform::IDENTITY, None);
+        self.hooks.push((name.to_owned(), key));
+        key
     }
 
     fn geometry(&mut self, mesh: RawMeshData) -> GeometryKey {

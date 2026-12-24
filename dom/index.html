@@ -19,6 +19,31 @@
     <link rel="stylesheet" href="ui/moments.css" />
     <link rel="stylesheet" href="ui/screens.css" />
     <link rel="stylesheet" href="ui/kit.css" />
+    <!-- Every script the first one needs, so that they come all at once (dom/test/ checks it). -->
+    <link rel="modulepreload" href="runtime/main.js" />
+    <link rel="modulepreload" href="game.js" />
+    <link rel="modulepreload" href="audio/sound.js" />
+    <link rel="modulepreload" href="ui/protocol.js" />
+    <link rel="modulepreload" href="audio/engine.js" />
+    <link rel="modulepreload" href="audio/mix.js" />
+    <link rel="modulepreload" href="runtime/bridge.js" />
+    <link rel="modulepreload" href="runtime/kit/kit-web.js" />
+    <link rel="modulepreload" href="ui/dom.js" />
+    <link rel="modulepreload" href="ui/hud.js" />
+    <link rel="modulepreload" href="ui/format.js" />
+    <link rel="modulepreload" href="ui/input.js" />
+    <link rel="modulepreload" href="ui/stick.js" />
+    <link rel="modulepreload" href="ui/menus.js" />
+    <link rel="modulepreload" href="ui/moments.js" />
+    <link rel="modulepreload" href="ui/chain.js" />
+    <link rel="modulepreload" href="ui/options.js" />
+    <link rel="modulepreload" href="ui/screens.js" />
+    <link rel="modulepreload" href="runtime/loading.js" />
+    <link rel="modulepreload" href="ui/progress.js" />
+    <link rel="modulepreload" href="runtime/kit/settings.js" />
+    <link rel="modulepreload" href="runtime/kit/tune.js" />
+    <link rel="modulepreload" href="runtime/kit/stats.js" />
+    <link rel="modulepreload" href="runtime/kit/fullscreen.js" />
     <script type="module" src="runtime/main.js"></script>
   </head>
   <!-- data-phase says where the game is, for scripts: boot, title, ready, playing, cleared, over,

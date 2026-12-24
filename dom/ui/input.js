@@ -17,7 +17,8 @@ const PAD = { A: 0, B: 1, LEFT_TRIGGER: 6, RIGHT_TRIGGER: 7, START: 9, UP: 12, D
 // playing(): whether the game takes input now
 // dialogOpen(): one of the kit's own dialogs is open and has the keyboard
 // onUsed(what): 'move', 'look' or 'fire' was used
-export function installInput({ canvas, root, menus, keyCodes, fireKey, send, playing, dialogOpen, onPause, onUsed }) {
+// onPad(): a button of the gamepad went down (the browser has no event for it)
+export function installInput({ canvas, root, menus, keyCodes, fireKey, send, playing, dialogOpen, onPause, onUsed, onPad }) {
   const held = new Set(); // keys the game has been told are down
   // Pressed in a menu and not let go yet: a held Space that started the game
   // must not also fire.
@@ -240,6 +241,7 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     const pressed = (i) => down.has(i) && !padDown.has(i);
     const left = padStick(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
     const right = padStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    if ([...down].some((i) => !padDown.has(i))) onPad();
     if (down.size > 0 || left.x || left.y || right.x || right.y) setDevice('pad');
 
     if (menus.top !== null && !dialogOpen()) {

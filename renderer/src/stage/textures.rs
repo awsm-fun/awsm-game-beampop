@@ -27,18 +27,28 @@ const NAMES: [&str; 6] = [
     "signs",
 ];
 
-/// Fetches and decodes all of them side by side. `base_url` ends in `/`.
-pub async fn load(renderer: &mut AwsmRenderer, base_url: &str) -> Result<Textures, String> {
-    let options = ImageBitmapOptions::new()
+/// Downloaded and decoded, not yet given to the renderer.
+pub struct Images(Vec<(&'static str, Result<web_sys::ImageBitmap, String>)>);
+
+fn options() -> ImageBitmapOptions {
+    ImageBitmapOptions::new()
         .with_premultiply_alpha(PremultiplyAlpha::None)
-        .with_color_space_conversion(ColorSpaceConversion::None);
+        .with_color_space_conversion(ColorSpaceConversion::None)
+}
+
+/// Fetches and decodes all of them side by side. `base_url` ends in `/`.
+pub async fn fetch(base_url: &str) -> Images {
     let images = futures::future::join_all(NAMES.map(|name| {
         let url = format!("{base_url}bundle/assets/textures/{name}.webp");
-        let options = options.clone();
-        async move { (name, bitmap::load(url, Some(options)).await) }
-    }))
-    .await;
+        async move {
+            let image = bitmap::load(url, Some(options())).await;
+            (name, image.map_err(|err| err.to_string()))
+        }
+    }));
+    Images(images.await)
+}
 
+pub fn add(renderer: &mut AwsmRenderer, images: Images) -> Result<Textures, String> {
     let sampler = SamplerCacheKey {
         address_mode_u: Some(AddressMode::Repeat),
         address_mode_v: Some(AddressMode::Repeat),
@@ -56,11 +66,11 @@ pub async fn load(renderer: &mut AwsmRenderer, base_url: &str) -> Result<Texture
     renderer.textures.ensure_sampler_in_pool(sampler);
 
     let mut textures = Textures::new();
-    for (name, image) in images {
+    for (name, image) in images.0 {
         let image = image.map_err(|err| format!("could not load the texture {name}: {err}"))?;
         let data = ImageData::Bitmap {
             image,
-            options: Some(options.clone()),
+            options: Some(options()),
         };
         let format = data.format();
         let color = TextureColorInfo {

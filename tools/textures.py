@@ -11,8 +11,11 @@ work, made from numbers, so there is no licence to keep track of.
   skin          etched circuits, scratches, cracks                around a ball
   glass         smudges, fine scratches, frosted honeycomb        2 m a tile
   signs         print, hazard stripes, lamps                      a strip around a part
+
+And the sky: a black cube map of 4 x 4 pixels, because nothing here is lit by one.
 """
 import os
+import struct
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -264,7 +267,30 @@ def signs():
     save("signs", *(np.asarray(i.resize((w, h), Image.LANCZOS), np.float32) / 255 for i in out))
 
 
+def dark_sky():
+    """A KTX2 cube map, six faces of RGBA8. Without one the loader draws a
+    default sky of 1024 x 1024, which takes longer than all the rest."""
+    size = 4
+    faces = bytes([0, 0, 0, 255]) * (size * size) * 6
+    # The data format descriptor: linear RGBA, 8 bits a channel.
+    block = struct.pack("<IHHBBBBIII", 0, 2, 24 + 16 * 4, 1, 1, 1, 0, 0, 4, 0)
+    for i, channel in enumerate((0, 1, 2, 15)):
+        block += struct.pack("<HBBIII", i * 8, 7, channel, 0, 0, 255)
+    dfd = struct.pack("<I", len(block) + 4) + block
+    dfd_at = 80 + 24
+    data_at = (dfd_at + len(dfd) + 15) // 16 * 16
+    out = b"\xabKTX 20\xbb\r\n\x1a\n"
+    out += struct.pack("<9I", 37, 1, size, size, 0, 0, 6, 1, 0)  # 37: R8G8B8A8_UNORM
+    out += struct.pack("<4I2Q", dfd_at, len(dfd), 0, 0, 0, 0)
+    out += struct.pack("<3Q", data_at, len(faces), len(faces))
+    out += dfd
+    out += bytes(data_at - len(out)) + faces
+    with open(os.path.join(OUT, "..", "00000000-0000-4000-8000-0000000000ff.ktx2"), "wb") as f:
+        f.write(out)
+
+
 if __name__ == "__main__":
+    dark_sky()
     floor()
     metal()
     skin()

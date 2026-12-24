@@ -67,9 +67,12 @@
 //      `frame_time_us`, then bumps `frame_tick` and wakes the app.
 //   2. The app runs as many fixed steps as the time since the previous frame
 //      pays for (fixed_step.c) and publishes a snapshot per step. Each
-//      snapshot carries the frame-clock time its step stands for.
-//   3. The NEXT frame draws the moment "previous frame time − one step",
-//      interpolating between the two snapshots around it. That moment moves
+//      snapshot carries the frame-clock time its step stands for, and
+//      publishing it wakes the renderer.
+//   3. The renderer waits for that, which takes a fraction of a millisecond
+//      (and 3 at most), and draws the moment "this frame's time − one step",
+//      interpolating between the two snapshots around it. So a key is on
+//      screen with the first frame that starts after it. That moment moves
 //      forward by exactly the time between frames, so motion is even however
 //      the steps fell (2, 2, 2 … at 60 Hz; 1, 1, 1 … at 120 Hz). If the app
 //      has not published that far yet, the renderer holds the newest snapshot

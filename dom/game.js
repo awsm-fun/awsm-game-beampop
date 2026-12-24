@@ -113,6 +113,7 @@ export function createGame(host) {
     dialogOpen: host.dialogOpen,
     onPause: pause,
     onUsed: (what) => hud.used(what),
+    onPad: () => sound.wake(),
   });
   host.layer.append(screens);
   // Every button and slider of every screen sounds alike.

@@ -164,6 +164,7 @@ export function optionsScreen({ menus, options, host }) {
   const stats = toggle('Stats', 'frame rate and timings', host.stats.isOpen, (on) => host.stats.setOpen(on));
   host.fullscreen.onChange(() => fullscreen.show());
   const sound = toggle('Sound', 'M turns it on and off', () => options.get('sound'), (on) => options.set('sound', on));
+  options.onChange((name) => name === 'sound' && sound.show()); // M works here too
   const flag = (name, label, note) =>
     toggle(label, note, () => options.get(name), (on) => options.set(name, on)).row;
   const root = screen(

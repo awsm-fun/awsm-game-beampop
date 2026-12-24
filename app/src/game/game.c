@@ -310,7 +310,9 @@ static void update_fireworks(runtime_state *runtime, game_state *game, float dt)
     fx_play(runtime, GAME_FX_POP, where, VEC3_ZERO, 0.88f, kind);
 }
 
-static void update_world(runtime_state *runtime, game_state *game, float dt) {
+// `dt`: the world's time, which big moments slow down. `real_dt`: the player's,
+// which nothing slows down: the pole answers at full speed, always.
+static void update_world(runtime_state *runtime, game_state *game, float dt, float real_dt) {
     game->phase_time += dt;
     balls_update(runtime, game, dt);
 
@@ -320,12 +322,12 @@ static void update_world(runtime_state *runtime, game_state *game, float dt) {
         input = attract_update(runtime, game, dt);
     } else if (game->phase != GAME_PHASE_OVER) {
         input = pole_read_input(runtime, game);
-        if (game->phase != GAME_PHASE_PLAYING) {
-            input.held = false;
-            input.tap = false;
+        // Ready before the count is over? Then it starts now.
+        if (game->phase == GAME_PHASE_READY && input.tap && game->phase_time > READY_LEAST) {
+            game->phase_time = fmaxf(game->phase_time, READY_TIME);
         }
     }
-    bool missed = pole_update(runtime, game, input, dt);
+    bool missed = pole_update(runtime, game, input, game->phase == GAME_PHASE_OVER ? dt : real_dt);
 
     switch (game->phase) {
     case GAME_PHASE_TITLE:
@@ -380,7 +382,7 @@ void game_update(runtime_state *runtime, game_state *game, float dt) {
             game->slow_left -= dt;
             world_dt *= game->slow_scale;
         }
-        update_world(runtime, game, world_dt);
+        update_world(runtime, game, world_dt, dt);
         publish_stage(runtime, game, dt);
     }
     // The press that chose "go on" in the menu is not a shot either.

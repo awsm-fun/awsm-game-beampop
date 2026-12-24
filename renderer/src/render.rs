@@ -42,7 +42,7 @@ use crate::early;
 use crate::page;
 use crate::scene::{self, SceneIndex};
 use crate::slots::Slots;
-use crate::stage::Stage;
+use crate::stage::{textures, Stage};
 use crate::stats::{self, AppStats, Phase};
 
 /// The awsm-renderer release the vendored Basis transcoder files came with.
@@ -56,6 +56,9 @@ const BASIS_VERSION: &str = "0.49.2";
 /// first frames after a load still have uploads settling; this is when the
 /// picture is actually there, and the loading overlay can go.
 const FRAMES_BEFORE_READY: u32 = 3;
+
+/// The longest a frame waits for the app's steps, in milliseconds.
+const APP_WAIT_MS: f64 = 3.0;
 
 /// What the page's messages have asked for, and the running renderer.
 #[derive(Default)]
@@ -415,6 +418,22 @@ struct App {
     warned_unknown_record: bool,
 }
 
+/// The scene and the stage. The stage comes first, so that loading the scene
+/// compiles the pipelines for both together, once: compiling is most of a first
+/// visit.
+async fn load_everything(
+    renderer: &mut AwsmRenderer,
+    base_url: &str,
+) -> Result<(SceneIndex, Stage), String> {
+    let images = textures::fetch(base_url);
+    let (file, images) = scene::fetch(renderer, base_url, images).await?;
+    page::post_progress("building the arena…");
+    let mut stage = Stage::build(renderer, &file, images)?;
+    let scene = scene::load(renderer, base_url, file).await?;
+    stage.hang_on(renderer, &scene)?;
+    Ok((scene, stage))
+}
+
 impl App {
     /// Creates the renderer on `canvas` and loads the scene into it.
     async fn boot(
@@ -462,9 +481,8 @@ impl App {
             AaMode::from_anti_aliasing(&renderer.anti_aliasing).label()
         ));
 
-        let scene = scene::load(&mut renderer, base_url).await?;
-        page::post_progress("building the arena…");
-        let stage = Some(Stage::build(&mut renderer, &scene, base_url).await?);
+        let (scene, stage) = load_everything(&mut renderer, base_url).await?;
+        let stage = Some(stage);
         page::post_progress("starting render loop…");
 
         Ok(Self {
@@ -523,21 +541,20 @@ impl App {
         let mut job = None;
         let mut display_us = None;
         if let Some(bridge) = self.bridge.as_ref() {
-            // The moment this frame shows: one step before the frame time
-            // stored at the start of the previous frame. The app's burst for
-            // that frame time ended on a step at or after it, so the two steps
-            // around it are published by now unless the app is late. Fixed
-            // before the app is woken below, so its next burst cannot move it.
-            let step_us = (1e6 / f64::from(bridge.step_hz())).round() as u32;
-            display_us = self
-                .published_frame_us
-                .map(|frame_us| frame_us.wrapping_sub(step_us));
-
-            // Then start the app on this frame's steps right away, so its
-            // burst has the whole frame to run in. The frame clock is this
-            // frame's timestamp in microseconds, wrapped to 32 bits.
+            // Start the app on this frame's steps, and wait the moment they
+            // take, so that this very frame shows them. The frame clock is
+            // this frame's timestamp in microseconds, wrapped to 32 bits.
             let frame_us = (frame_ms * 1000.0).round() as u64 as u32;
             bridge.begin_frame(frame_us);
+            // One step before the frame's time: the burst ends on a step at or
+            // after that, so there is one on either side of it.
+            let step_us = (1e6 / f64::from(bridge.step_hz())).round() as u32;
+            let moment = frame_us.wrapping_sub(step_us);
+            // The first frame after attaching has no burst to wait for.
+            if self.published_frame_us.is_some() {
+                bridge.wait_for(moment, APP_WAIT_MS, || self.performance.now());
+                display_us = Some(moment);
+            }
             self.published_frame_us = Some(frame_us);
         }
 
@@ -826,8 +843,9 @@ impl App {
         if let Err(err) = self.renderer.set_anti_aliasing(anti_aliasing).await {
             page::post_error(&format!("restoring the anti-aliasing: {err}"));
         }
-        self.scene = scene::load(&mut self.renderer, &self.base_url).await?;
-        self.stage = Some(Stage::build(&mut self.renderer, &self.scene, &self.base_url).await?);
+        let (scene, stage) = load_everything(&mut self.renderer, &self.base_url).await?;
+        self.scene = scene;
+        self.stage = Some(stage);
         Ok(())
     }
 

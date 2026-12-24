@@ -672,6 +672,34 @@ impl Bridge {
         let _ = Atomics::notify(&self.words, header::FRAME_TICK / 4);
     }
 
+    /// Waits until the app has published a step at or past `moment_us`: the
+    /// burst that [`Self::begin_frame`] just woke it for. That takes well under
+    /// a millisecond; after `most_ms` it gives up, and the frame shows what
+    /// there is.
+    pub fn wait_for(&self, moment_us: u32, most_ms: f64, now_ms: impl Fn() -> f64) {
+        let until = now_ms() + most_ms;
+        loop {
+            let latest = self.latest_step();
+            let there = self
+                .step_time(latest)
+                .is_some_and(|time| time.wrapping_sub(moment_us) as i32 >= 0);
+            let left = until - now_ms();
+            // Nothing published at all: a game that is just starting.
+            if there || latest == 0 || left <= 0.0 {
+                return;
+            }
+            let waited = Atomics::wait_with_timeout(
+                &self.words,
+                header::LATEST_STEP / 4,
+                latest as i32,
+                left,
+            );
+            if waited.is_err() {
+                return; // a thread that may not wait
+            }
+        }
+    }
+
     /// Copies out the snapshots to draw for the moment `display_us` on the
     /// frame clock (bridge.h, "Frame pacing"): the two consecutive steps whose
     /// times are around it, and how far between them it lies. Also says

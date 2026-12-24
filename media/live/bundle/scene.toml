@@ -15,11 +15,13 @@
 name = "beampop"
 active_camera = "00000000-0000-4000-8000-000000000004"
 
-# Nothing is lit by the sky: the stage's materials bring their own light.
+# Nothing is lit by the sky: the stage's materials bring their own light. This
+# is a tiny black one (tools/textures.py). Leaving it out means the loader draws
+# a big default sky first, which takes seconds.
 [environment]
-skybox = { sky_gradient = { zenith = [0.0, 0.0, 0.002], nadir = [0.0, 0.0, 0.001] } }
-specular = { sky_gradient = { zenith = [0.01, 0.01, 0.04], nadir = [0.0, 0.0, 0.01] } }
-irradiance = { sky_gradient = { zenith = [0.01, 0.01, 0.04], nadir = [0.0, 0.0, 0.01] } }
+skybox = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
+specular = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
+irradiance = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
 
 [post_process]
 tonemapping = "khronos_neutral_pbr"

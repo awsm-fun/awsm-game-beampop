@@ -142,14 +142,28 @@ fn bp_frame(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, tmax: f32, blur: f32)
     var top = vec2<f32>(0.0);
     var low = vec2<f32>(0.0);
     var up = vec2<f32>(0.0);
-    for (var i = 0u; i < 2u; i++) {
-        let s = f32(i) * 2.0 - 1.0;
-        top += bp_edge(ro.yz, rd.yz, vec2<f32>(h.y, s * h.z), ro.x, rd.x, -h.x, h.x, tmax, blur);
-        low += bp_edge(ro.yz, rd.yz, vec2<f32>(0.0, s * h.z), ro.x, rd.x, -h.x, h.x, tmax, blur);
-        top += bp_edge(ro.xy, rd.xy, vec2<f32>(s * h.x, h.y), ro.z, rd.z, -h.z, h.z, tmax, blur);
-        low += bp_edge(ro.xy, rd.xy, vec2<f32>(s * h.x, 0.0), ro.z, rd.z, -h.z, h.z, tmax, blur);
-        up += bp_edge(ro.xz, rd.xz, vec2<f32>(s * h.x, -h.z), ro.y, rd.y, 0.0, h.y, tmax, blur);
-        up += bp_edge(ro.xz, rd.xz, vec2<f32>(s * h.x, h.z), ro.y, rd.y, 0.0, h.y, tmax, blur);
+    // One loop over the twelve edges, four along each axis, and one call: calls
+    // are copies to the compiler, and this is in most of the materials.
+    for (var i = 0u; i < 12u; i++) {
+        let s = f32(i & 1u) * 2.0 - 1.0;
+        let first = (i & 2u) == 0u;
+        var o = ro.yz;
+        var d = rd.yz;
+        var at = vec2<f32>(select(0.0, h.y, first), s * h.z);
+        var along = vec4<f32>(ro.x, rd.x, -h.x, h.x);
+        if (i >= 8u) {
+            o = ro.xz;
+            d = rd.xz;
+            at = vec2<f32>(s * h.x, select(-h.z, h.z, first));
+            along = vec4<f32>(ro.y, rd.y, 0.0, h.y);
+        } else if (i >= 4u) {
+            o = ro.xy;
+            d = rd.xy;
+            at = vec2<f32>(s * h.x, select(0.0, h.y, first));
+            along = vec4<f32>(ro.z, rd.z, -h.z, h.z);
+        }
+        let light = bp_edge(o, d, at, along.x, along.y, along.z, along.w, tmax, blur);
+        if (i >= 8u) { up += light; } else if (first) { top += light; } else { low += light; }
     }
     let cyan = vec3<f32>(0.03, 0.45, 1.0);
     var col = main * (top.x * 3.6 + top.y * 0.34);
@@ -288,23 +302,21 @@ fn bp_self(m: MaterialData, p: vec3<f32>) -> i32 {
     return which;
 }
 // A ball as another surface mirrors it: right in colour and light, not in detail.
-fn bp_ball_far(m: MaterialData, i: u32, p: vec3<f32>, rd: vec3<f32>, blur: f32) -> vec3<f32> {
-    let b = bp_w(m, BP_BALLS + i);
+// Its own light, how much of the frame it mirrors, and how much of the sky.
+struct BpFar { col: vec3<f32>, frame: f32, sky: f32 }
+fn bp_ball_far(m: MaterialData, i: u32, n: vec3<f32>, rd: vec3<f32>) -> BpFar {
     let look = bp_w(m, BP_LOOKS + i);
-    let n = (p - b.xyz) / b.w;
-    let r = reflect(rd, n);
     let rim = bp_pow(1.0 - max(dot(-rd, n), 0.0), 3.0);
-    var col: vec3<f32>;
+    let there = smoothstep(0.0, 0.7, look.z);
     if (look.x < 0.5 || look.x > 3.5) {
-        col = (bp_frame(m, p, r, 60.0, 0.06 + blur) + bp_sky(m, r, 0.1 + blur, 1.0)) * 0.8 + vec3<f32>(0.35, 0.55, 1.1) * rim * 0.9;
-        if (look.x > 3.5) { col += vec3<f32>(1.0, 0.05, 0.1) * (0.4 + look.y); }
-    } else if (look.x > 2.5) {
-        col = vec3<f32>(1.0, 0.2, 0.7) * (0.12 + rim * 1.4);
-    } else {
-        let light = 0.35 + 0.65 * max(dot(n, normalize(vec3<f32>(-0.4, 0.8, 0.4))) * 0.5 + 0.5, 0.0);
-        col = bp_kind_color(m, look.x) * light * (1.0 + look.y * 2.0) + bp_sky(m, r, 0.1 + blur, 1.0) * 0.12;
+        let core = vec3<f32>(1.0, 0.05, 0.1) * (0.4 + look.y) * step(3.5, look.x);
+        return BpFar((vec3<f32>(0.35, 0.55, 1.1) * rim * 0.9 + core) * there, 0.8 * there, 0.8 * there);
     }
-    return col * smoothstep(0.0, 0.7, look.z);
+    if (look.x > 2.5) {
+        return BpFar(vec3<f32>(1.0, 0.2, 0.7) * (0.12 + rim * 1.4) * there, 0.0, 0.0);
+    }
+    let light = 0.35 + 0.65 * max(dot(n, normalize(vec3<f32>(-0.4, 0.8, 0.4))) * 0.5 + 0.5, 0.0);
+    return BpFar(bp_kind_color(m, look.x) * light * (1.0 + look.y * 2.0) * there, 0.0, 0.12 * there);
 }
 
 // ── The floor's own light, without what it mirrors ─────────────────────────
@@ -351,30 +363,57 @@ fn bp_trace(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, skip: i32, blur: f32,
     var ground = 1e6;
     if (rd.y < -0.001) { ground = -ro.y / rd.y; }
     let tmax = min(far, ground);
-    var col = bp_frame(m, ro, rd, tmax, blur);
-    col += bp_pole_light(m, ro, rd, tmax, blur) * pole;
+    var col = bp_pole_light(m, ro, rd, tmax, blur) * pole;
+    // The ray, and what becomes of it where it lands: it goes on to the frame
+    // (`gain`), to the sky (`sky`), or it ends.
+    var start = ro;
+    var dir = rd;
+    var reach = tmax;
+    var soft = blur;
+    var gain = 0.0;
+    var sky = vec3<f32>(blur, studio, 1.0); // how blurred, the studio, how much
     if (hit.y >= 0.0 && hit.x < ground) {
-        return col + bp_ball_far(m, u32(hit.y), ro + rd * hit.x, rd, blur);
-    }
-    // Leaving the box through a wall: its rings.
-    let h = bp_half(m);
-    if (all(abs(ro.xz) < h.xz + 0.01) && ro.y < h.y) {
-        let tx = (sign(rd.x) * h.x - ro.x) / (rd.x + select(1e-5, -1e-5, rd.x < 0.0));
-        let tz = (sign(rd.z) * h.z - ro.z) / (rd.z + select(1e-5, -1e-5, rd.z < 0.0));
-        let t = min(tx, tz);
-        let p = ro + rd * t;
-        if (t < tmax && p.y < h.y && p.y > 0.0) {
-            let plane = select(select(4.0, 5.0, rd.z > 0.0), select(0.0, 1.0, rd.x > 0.0), tx < tz);
-            col += bp_impacts(m, plane, p, t * blur + 0.01) * 1.2;
+        let b = bp_w(m, BP_BALLS + u32(hit.y));
+        start = ro + rd * hit.x;
+        let n = (start - b.xyz) / b.w;
+        let far_ball = bp_ball_far(m, u32(hit.y), n, rd);
+        col += far_ball.col;
+        dir = reflect(rd, n);
+        reach = 60.0;
+        soft = 0.06 + blur;
+        gain = far_ball.frame;
+        sky = vec3<f32>(0.1 + blur, 1.0, far_ball.sky);
+    } else {
+        // Leaving the box through a wall: its rings.
+        let h = bp_half(m);
+        if (all(abs(ro.xz) < h.xz + 0.01) && ro.y < h.y) {
+            let tx = (sign(rd.x) * h.x - ro.x) / (rd.x + select(1e-5, -1e-5, rd.x < 0.0));
+            let tz = (sign(rd.z) * h.z - ro.z) / (rd.z + select(1e-5, -1e-5, rd.z < 0.0));
+            let t = min(tx, tz);
+            let p = ro + rd * t;
+            if (t < tmax && p.y < h.y && p.y > 0.0) {
+                let plane = select(select(4.0, 5.0, rd.z > 0.0), select(0.0, 1.0, rd.x > 0.0), tx < tz);
+                col += bp_impacts(m, plane, p, t * blur + 0.01) * 1.2;
+            }
+        }
+        if (ground < 60.0) {
+            start = ro + rd * ground;
+            let past = length(max(abs(start.xz) - h.xz, vec2<f32>(0.0)));
+            col += bp_floor_light(m, start, ground * blur + 0.01) * exp(-past * 0.4) * 0.8;
+            // The wet floor under a mirror mirrors the frame once more.
+            dir = vec3<f32>(rd.x, -rd.y, rd.z);
+            reach = 80.0;
+            soft = 0.05 + blur;
+            gain = 0.12 + 0.5 * bp_pow(1.0 + rd.y, 3.0);
+            sky.z = 0.0;
         }
     }
-    if (ground < 60.0) {
-        let p = ro + rd * ground;
-        let past = length(max(abs(p.xz) - h.xz, vec2<f32>(0.0)));
-        col += bp_floor_light(m, p, ground * blur + 0.01) * exp(-past * 0.4) * 0.8;
-        // The wet floor under a mirror mirrors the frame once more.
-        col += bp_frame(m, p, vec3<f32>(rd.x, -rd.y, rd.z), 80.0, 0.05 + blur) * (0.12 + 0.5 * bp_pow(1.0 + rd.y, 3.0));
-        return col;
+    // Once for the ray and once for what is left of it, with one call.
+    for (var i = 0u; i < 2u; i++) {
+        let again = i == 1u;
+        if (again && gain <= 0.0) { break; }
+        col += bp_frame(m, select(ro, start, again), select(rd, dir, again), select(tmax, reach, again), select(blur, soft, again)) * select(1.0, gain, again);
     }
-    return col + bp_sky(m, rd, blur, studio);
+    if (sky.z > 0.0) { col += bp_sky(m, dir, sky.x, sky.y) * sky.z; }
+    return col;
 }

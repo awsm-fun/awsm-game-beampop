@@ -18,7 +18,7 @@ void pole_reset(game_pole *pole) {
     pole->state = POLE_READY;
     pole->carriage = CARRIAGE_LOW;
     pole->rest = 0.0f;
-    pole->buffer = 0.0f;
+    pole->again = false;
     pole->overdrive = 0.0f;
     pole->hurt = 0.0f;
     pole->shot = false;
@@ -91,33 +91,78 @@ static void play_top(runtime_state *runtime, const game_state *game) {
     fx_play(runtime, GAME_FX_TOP, cap, VEC3_UP, 1.0f, 0);
 }
 
-// Returns true when a shot ended that popped nothing.
+// Ends the shot under way. Returns true if it popped nothing.
+static bool end_shot(game_pole *pole) {
+    bool missed = pole->shot && !pole->shot_hit;
+    pole->shot = false;
+    return missed;
+}
+
+// How high the next climb may go. All the way only from the foot, rested; less
+// when it turns around on its way down; and after a miss just a hop. So every
+// press does something at once, but hammering away covers little.
+static float next_reach(const game_pole *pole) {
+    if (pole->state == POLE_READY) {
+        return pole->tired > 0.0f ? CARRIAGE_TIRED : CARRIAGE_HIGH;
+    }
+    return pole->shot && !pole->shot_hit ? CARRIAGE_TIRED : CARRIAGE_RELAUNCH;
+}
+
+// Returns true if this cuts short a shot that popped nothing.
+static bool launch(runtime_state *runtime, game_state *game) {
+    game_pole *pole = &game->pole;
+    pole->reach = next_reach(pole);
+    bool missed = end_shot(pole);
+    if (missed) {
+        pole->tired = MISS_REST_TIME;
+    }
+    pole->state = POLE_CLIMBING;
+    pole->again = false;
+    pole->hop = fminf(pole->carriage + CARRIAGE_HOP - CARRIAGE_LOW, pole->reach);
+    pole->shot = game->phase == GAME_PHASE_PLAYING;
+    pole->shot_hit = false;
+    game->shots += pole->shot;
+    fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
+    return missed;
+}
+
+// A press acts in the step it arrives, wherever the carriage is. Only holding
+// on, which fires again by itself, has to wait. Returns true when a shot ended
+// that popped nothing.
 static bool move_carriage(runtime_state *runtime, game_state *game, pole_input input, float dt) {
     game_pole *pole = &game->pole;
-    if (input.tap) {
-        pole->buffer = FIRE_BUFFER_TIME;
-    }
+    pole->tired = fmaxf(0.0f, pole->tired - dt);
     bool missed = false;
+    bool falling = pole->state == POLE_RETURNING && pole->carriage < next_reach(pole);
+    if (input.tap && (pole->state == POLE_READY || falling)) {
+        missed = launch(runtime, game);
+    } else if (input.tap) {
+        pole->again = true; // still up there: as soon as it can
+    }
     switch (pole->state) {
     case POLE_READY:
         pole->rest -= dt;
-        if (pole->rest <= 0.0f && (input.held || pole->buffer > 0.0f)) {
-            pole->state = POLE_CLIMBING;
-            pole->buffer = 0.0f;
-            pole->shot = game->phase == GAME_PHASE_PLAYING;
-            pole->shot_hit = false;
-            game->shots += pole->shot;
-            fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
+        if (input.held && pole->rest <= 0.0f) {
+            (void)launch(runtime, game);
         }
         break;
     case POLE_CLIMBING:
-        pole->carriage += CARRIAGE_UP_SPEED * dt;
-        if (pole->carriage >= CARRIAGE_HIGH) {
-            pole->carriage = CARRIAGE_HIGH;
+        // Still held when it has rested: all the way up after all.
+        if (pole->reach <= CARRIAGE_TIRED && input.held && pole->tired <= 0.0f) {
+            pole->reach = CARRIAGE_HIGH;
+        }
+        pole->carriage = fminf(pole->carriage + CARRIAGE_UP_SPEED * dt, pole->reach);
+        if (pole->carriage >= CARRIAGE_TIRED && pole->reach <= CARRIAGE_TIRED && input.held) {
+            break; // it waits there
+        }
+        if (pole->carriage >= pole->reach) {
+            pole->carriage = pole->reach;
             pole->state = POLE_TOP;
             pole->rest = CARRIAGE_TOP_TIME;
-            play_top(runtime, game);
-        } else if (!input.held && pole->carriage >= CARRIAGE_HOP) {
+            if (pole->reach >= CARRIAGE_HIGH) {
+                play_top(runtime, game);
+            }
+        } else if (!input.held && pole->carriage >= pole->hop) {
             pole->state = POLE_RETURNING;
         }
         break;
@@ -129,20 +174,17 @@ static bool move_carriage(runtime_state *runtime, game_state *game, pole_input i
         break;
     case POLE_RETURNING:
         pole->carriage -= CARRIAGE_DOWN_SPEED * dt;
-        if (pole->carriage <= CARRIAGE_LOW) {
+        if (pole->again && pole->carriage < next_reach(pole)) {
+            missed = launch(runtime, game);
+        } else if (pole->carriage <= CARRIAGE_LOW) {
             pole->carriage = CARRIAGE_LOW;
             pole->state = POLE_READY;
-            missed = pole->shot && !pole->shot_hit;
+            missed = end_shot(pole);
             // Aiming pays: holding on blindly leaves the pole bare for longer.
+            pole->tired = missed ? MISS_REST_TIME : 0.0f;
             pole->rest = missed ? MISS_REST_TIME : FIRE_REST_TIME;
-            pole->shot = false;
         }
         break;
-    }
-    // Once it is at the foot a tap isn't forgotten any more, however long the
-    // rest.
-    if (pole->state != POLE_READY) {
-        pole->buffer = fmaxf(0.0f, pole->buffer - dt);
     }
     return missed;
 }
