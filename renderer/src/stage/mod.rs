@@ -43,6 +43,8 @@ use crate::slots::Slots;
 /// The pose slots, as docs/design.md has them. Balls are 0 to 31.
 const SLOT_POLE: usize = 32;
 const SLOT_STAGE: usize = 33;
+/// How far the floor goes, each way from the middle.
+const GROUND: f32 = 48.0;
 const SLOT_CAMERA: usize = 34;
 
 /// The camera's field of view, as scene.toml has it. Only used to know how
@@ -277,6 +279,9 @@ pub struct Stage {
     paints: Vec<Paint>,
     /// What hangs from the scene's nodes, by their names.
     hooks: Vec<(String, TransformKey)>,
+    ground: TransformKey,
+    sky: MeshKey,
+    simple: bool,
     world: World,
     half: Vec3,
     time: f32,
@@ -338,9 +343,9 @@ impl Stage {
 
         // The room.
         let floor = paints[FLOOR].instance(maker.renderer);
-        maker.fixed(shapes::ground(48.0), floor)?;
+        let ground = maker.fixed(shapes::ground(GROUND), floor)?.0;
         let backdrop = paints[BACKDROP].instance(maker.renderer);
-        let sky = maker.fixed(shapes::sphere(48, 24, true), backdrop)?.0;
+        let (sky, sky_mesh) = maker.fixed(shapes::sphere(48, 24, true), backdrop)?;
         place(
             maker.renderer,
             sky,
@@ -434,6 +439,9 @@ impl Stage {
         Ok(Self {
             paints,
             hooks,
+            ground,
+            sky: sky_mesh,
+            simple: false,
             world,
             half,
             time: 0.0,
@@ -727,8 +735,20 @@ impl Stage {
     }
 
     /// Simple reflections, for slow devices.
-    pub fn set_simple(&mut self, simple: bool) {
+    /// The hall goes dark: a pixel with nothing in it
+    /// costs next to nothing.
+    pub fn set_simple(&mut self, renderer: &mut AwsmRenderer, simple: bool) {
+        self.simple = simple;
         self.world.mode(simple);
+        let _ = renderer.set_mesh_hidden(self.sky, simple);
+        let size = if simple { self.half.x + 5.0 } else { GROUND };
+        place(
+            renderer,
+            self.ground,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::splat(size / GROUND),
+        );
     }
 
     /// Shows this frame. After [`Slots::apply`], before `update_transforms`.
@@ -763,7 +783,7 @@ impl Stage {
             let from = Vec3::new(camera.position.x, 0.0, camera.position.z);
             let outside = from.length() > HALL_RADIUS - 6.0;
             for (mesh, at) in &self.pillars {
-                let hidden = outside && at.dot(from.normalize_or_zero()) > 0.0;
+                let hidden = self.simple || (outside && at.dot(from.normalize_or_zero()) > 0.0);
                 let _ = renderer.set_mesh_hidden(*mesh, hidden);
             }
         }

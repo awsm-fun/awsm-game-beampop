@@ -27,7 +27,7 @@ use awsm_renderer::{AwsmRenderer, AwsmRendererBuilder, RendererLoadingPhase};
 use awsm_renderer_scene_loader::basis::{configure, BasisWorkerConfig};
 use awsm_renderer_settings::{
     apply_anti_aliasing, apply_taa_scale, post_to_page, probe_gpu, AaDefaults, AaMode,
-    SettingsConfig, SettingsOptions, SettingsToPage, SettingsToWorker,
+    ResolutionPolicy, SettingsConfig, SettingsOptions, SettingsToPage, SettingsToWorker,
 };
 use awsm_renderer_stats::{
     post_report, stats_logging, FrameInput, RendererTimings, StatsCollector, StatsToWorker,
@@ -148,6 +148,13 @@ fn settings_config() -> SettingsConfig {
             desktop: AaMode::Msaa,
             coarse: AaMode::Smaa,
             software: AaMode::Off,
+        },
+        // Everything here costs by the pixel, so on a phone fewer of them is what
+        // helps most. The menus and the numbers are the page's: they stay sharp.
+        resolution: ResolutionPolicy {
+            min_scale: 0.3,
+            coarse_start: 0.4,
+            ..ResolutionPolicy::default()
         },
         ..SettingsConfig::default()
     }
@@ -787,7 +794,7 @@ impl App {
     async fn apply_simple(&mut self, on: bool) {
         self.simple = on;
         if let Some(stage) = &mut self.stage {
-            stage.set_simple(on);
+            stage.set_simple(&mut self.renderer, on);
         }
         let mut post = self.renderer.post_processing.clone();
         post.bloom = !on;

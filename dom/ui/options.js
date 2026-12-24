@@ -9,7 +9,8 @@ export const OPTION_RANGES = {
   music: { min: 0, max: 1, step: 0.05 },
 };
 
-export function defaultOptions(reducedMotion = false) {
+// `slow`: probably a slow device, such as a phone.
+export function defaultOptions(reducedMotion = false, slow = false) {
   return {
     sound: true,
     effects: 0.9,
@@ -18,7 +19,7 @@ export function defaultOptions(reducedMotion = false) {
     invert: false,
     shake: reducedMotion ? 0 : 1,
     calm: reducedMotion, // reduced flashes
-    simple: false, // simple graphics, for slow devices
+    simple: slow, // simple graphics
   };
 }
 
@@ -39,10 +40,10 @@ export class Options {
   #chosen = {}; // only what the player touched: the rest follows the defaults
   #listeners = [];
 
-  constructor({ prefix, storage, reducedMotion = false }) {
+  constructor({ prefix, storage, reducedMotion = false, slow = false }) {
     this.#storage = storage;
     this.#key = `${prefix}options`;
-    this.#values = defaultOptions(reducedMotion);
+    this.#values = defaultOptions(reducedMotion, slow);
     let stored = null;
     try {
       stored = JSON.parse(storage.get(this.#key) ?? 'null');

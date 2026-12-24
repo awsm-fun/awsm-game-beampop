@@ -93,6 +93,12 @@ test('options: less motion is the default for who asks for it, until they choose
   assert.equal(options.get('shake'), 0);
   options.set('invert', true); // choosing one thing does not freeze the others
   assert.equal(new Options({ prefix: '', storage }).get('calm'), false);
+  // A phone starts with simple graphics, until the player says otherwise.
+  assert.equal(new Options({ prefix: 'a', storage }).get('simple'), false);
+  const phone = new Options({ prefix: 'a', storage, slow: true });
+  assert.equal(phone.get('simple'), true);
+  phone.set('simple', false);
+  assert.equal(new Options({ prefix: 'a', storage, slow: true }).get('simple'), false);
   options.set('calm', false);
   assert.equal(new Options({ prefix: '', storage, reducedMotion: true }).get('calm'), false);
 });

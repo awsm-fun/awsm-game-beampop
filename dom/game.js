@@ -24,7 +24,7 @@ export const GAME_NAME = 'Beampop';
 
 // Every localStorage key the page uses starts with this prefix: localStorage
 // is shared by everything on the same origin.
-export const STORAGE_PREFIX = 'beampop_';
+export const STORAGE_PREFIX = 'beampop1_';
 
 // KeyboardEvent.code → bridge key. Codes name physical keys, so W A S D sit in
 // the same place on every keyboard layout. Escape and Enter are not here: the
@@ -57,7 +57,7 @@ const IN_PLAY = [PHASE.READY, PHASE.PLAYING, PHASE.CLEARED];
 export function createGame(host) {
   const storage = { get: storageGet, set: storageSet };
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const options = new Options({ prefix: STORAGE_PREFIX, storage, reducedMotion });
+  const options = new Options({ prefix: STORAGE_PREFIX, storage, reducedMotion, slow: matchMedia('(pointer: coarse)').matches });
   const best = new BestScore({ prefix: STORAGE_PREFIX, storage });
   const wanted = Number.parseInt(queryGet('wave') ?? '', 10);
   const firstWave = wanted >= 1 && wanted <= 99 ? wanted : 1;

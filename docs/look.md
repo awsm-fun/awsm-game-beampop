@@ -23,8 +23,10 @@ What Beampop looks like, for everyone who makes something for it. The pictures i
   of getting thinner. No fine grain, no sparkling noise.
 - **Colours mean something:** chrome is the enemy, orange burns, green and pink are good for you.
   Each also has its own shape inside: veins, a swirl, a heart.
-- **Slow devices** get simple graphics: no bloom, no mirrors in mirrors, no mirror far out. The game
-  switches to it by itself when the lowest resolution isn't enough, and it is in the options.
+- **Slow devices** get simple graphics: the arena alone in the dark, without the hall, bloom or
+  mirrors in mirrors. Phones start with it, other devices switch to it by themselves when the lowest
+  resolution isn't enough, and it is in the options. A frame costs by the pixel, so a phone also
+  starts at 40% of its resolution, and may go down to 30%.
 - **Not wanted:** real brands, logos or places. Assets are our own or free for any use, and their
   origin is written down.
 
