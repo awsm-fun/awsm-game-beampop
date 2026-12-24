@@ -225,7 +225,7 @@ export function creditsScreen({ menus }) {
       { class: 'panel' },
       heading('CREDITS'),
       divider(),
-      h('p', {}, 'Made with ', link('https://github.com/awsm-fun/awsm-renderer', 'AWSM renderer'), ', drawn with WebGPU. Sound made with the ', link('https://audio.awsm.fun', 'AWSM audio editor'), '.'),
+      h('p', {}, 'Drawn with WebGPU. Sound made with the ', link('https://audio.awsm.fun', 'AWSM audio editor'), '.'),
       h('p', {}, 'A love letter to every game where you popped things from below.'),
       h(
         'p',

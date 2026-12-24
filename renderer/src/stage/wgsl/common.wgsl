@@ -17,7 +17,7 @@ const BP_RIPPLE_MAX: u32 = 24u;
 const BP_MODE: u32 = 152u;      // simple
 
 fn bp_w(m: MaterialData, i: u32) -> vec4<f32> {
-    return extras_load_vec4_f32(m.world_offset + i * 4u);
+    return bp_world[i];
 }
 fn bp_time(m: MaterialData) -> f32 { return bp_w(m, 0u).x; }
 fn bp_danger(m: MaterialData) -> f32 { return bp_w(m, 0u).y; }

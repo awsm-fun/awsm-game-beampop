@@ -15,8 +15,7 @@
 #   release   everything optimized for size, LTO, wasm-opt. Minutes; `task
 #             build` uses it.
 #
-# The first build of either compiles awsm-renderer and its dependencies, which
-# takes several minutes. Cargo caches that in renderer/target/.
+# The first build of either compiles the dependencies too. Cargo caches that in renderer/target/.
 version: "3"
 
 vars:
@@ -94,49 +93,12 @@ tasks:
 
   # ── building blocks ────────────────────────────────────────────────────────
 
-  # Runs `cargo {{.ARGS}}` in renderer/ with a C/C++ toolchain that can target
-  # wasm.
-  #
-  # One dependency (`meshopt`, mesh decompression) is C++ that cargo compiles
-  # to wasm with whatever compiler the `cc` crate finds. Apple's clang cannot
-  # target wasm; Emscripten's bundled LLVM can, and Emscripten is needed for
-  # the app anyway, so that is the default. `em-config LLVM_ROOT` prints its
-  # bin directory.
-  #
-  # To use another toolchain, export CC_wasm32_unknown_unknown,
-  # CXX_wasm32_unknown_unknown and AR_wasm32_unknown_unknown before running
-  # task; each one that is set is left as it is. (`cc` reads the name with
-  # dashes or with underscores. A shell can only export the underscore form,
-  # which is why both are looked up here, with `printenv`.)
+  # Runs `cargo {{.ARGS}}` in renderer/.
   cargo:
     internal: true
     dir: "{{.RENDERER_SRC}}"
     requires:
       vars: [ARGS]
-    vars:
-      RENDERER_LLVM:
-        sh: em-config LLVM_ROOT 2>/dev/null || true
-      RENDERER_CC:
-        sh: printenv CC_wasm32-unknown-unknown || printenv CC_wasm32_unknown_unknown || echo "{{.RENDERER_LLVM}}/clang"
-      RENDERER_CXX:
-        sh: printenv CXX_wasm32-unknown-unknown || printenv CXX_wasm32_unknown_unknown || echo "{{.RENDERER_LLVM}}/clang++"
-      RENDERER_AR:
-        sh: printenv AR_wasm32-unknown-unknown || printenv AR_wasm32_unknown_unknown || echo "{{.RENDERER_LLVM}}/llvm-ar"
-    env:
-      CC_wasm32-unknown-unknown: "{{.RENDERER_CC}}"
-      CXX_wasm32-unknown-unknown: "{{.RENDERER_CXX}}"
-      AR_wasm32-unknown-unknown: "{{.RENDERER_AR}}"
-    preconditions:
-      - sh: '"{{.RENDERER_CC}}" --print-targets 2>/dev/null | grep -q wasm32'
-        msg: |
-          No C compiler that can target wasm32 (tried "{{.RENDERER_CC}}").
-          The renderer's `meshopt` dependency needs one. Either install Emscripten,
-          whose bundled LLVM is used automatically (`em-config LLVM_ROOT` must work):
-              brew install emscripten
-          or point the build at a wasm-capable LLVM yourself:
-              export CC_wasm32_unknown_unknown=/path/to/llvm/bin/clang
-              export CXX_wasm32_unknown_unknown=/path/to/llvm/bin/clang++
-              export AR_wasm32_unknown_unknown=/path/to/llvm/bin/llvm-ar
     cmds:
       # The two assignments apply to this one command and win over whatever
       # the caller's environment holds:

@@ -12,8 +12,6 @@
 //! once: a later load (the scene reloaded) fetches afresh, as does anything
 //! the script did not start or that failed there.
 
-use awsm_renderer_scene_loader::assets::HttpAssets;
-use awsm_renderer_scene_loader::SceneAssets;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
@@ -48,35 +46,5 @@ pub fn drop_all(reason: &str) {
         .and_then(|drop| drop.dyn_into::<js_sys::Function>())
     {
         let _ = drop.call1(&JsValue::NULL, &JsValue::from_str(reason));
-    }
-}
-
-/// The loader's asset source: [`HttpAssets`] for `bundle_url`, except that a
-/// file the worker's script is already downloading is taken from there.
-pub struct EarlyAssets {
-    bundle_url: String,
-    http: HttpAssets,
-}
-
-impl EarlyAssets {
-    /// `bundle_url`: the bundle's absolute URL, without a trailing `/`.
-    pub fn new(bundle_url: String) -> Self {
-        Self {
-            http: HttpAssets::new(bundle_url.clone()),
-            bundle_url,
-        }
-    }
-}
-
-impl SceneAssets for EarlyAssets {
-    async fn fetch(&self, path: &str) -> anyhow::Result<Vec<u8>> {
-        if let Some(bytes) = take(&format!("{}/{path}", self.bundle_url)).await {
-            return Ok(bytes);
-        }
-        self.http.fetch(path).await
-    }
-
-    fn asset_url(&self, path: &str) -> Option<String> {
-        self.http.asset_url(path)
     }
 }

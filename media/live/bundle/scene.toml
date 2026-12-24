@@ -1,9 +1,9 @@
 # The scene the renderer loads: the size of the arena, the things the game
 # moves, the camera and the light's finish.
 #
-# This is an awsm-renderer scene bundle, written by hand. It has no meshes: the
-# stage (renderer/src/stage/) makes them when this has loaded, and hangs them
-# on these nodes.
+# Written by hand, in the format of an awsm-renderer scene. renderer/src/scene.rs
+# reads as much of it as this game needs. It has no meshes: the stage
+# (renderer/src/stage/) makes them.
 #
 # What the rest of the project relies on is the NAMES (GAME_OBJECTS in
 # app/src/game/game.c, and the stage), and that the scale of "Arena" is its
@@ -14,14 +14,6 @@
 
 name = "beampop"
 active_camera = "00000000-0000-4000-8000-000000000004"
-
-# Nothing is lit by the sky: the stage's materials bring their own light. This
-# is a tiny black one (tools/textures.py). Leaving it out means the loader draws
-# a big default sky first, which takes seconds.
-[environment]
-skybox = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
-specular = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
-irradiance = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
 
 [post_process]
 tonemapping = "khronos_neutral_pbr"

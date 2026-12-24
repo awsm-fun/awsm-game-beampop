@@ -9,9 +9,7 @@
 #   app/             task app:dev          app.stamp        swaps the app worker
 #   renderer/        task renderer:dev     renderer.stamp   reloads
 #   dom/             task dom:build        dom.stamp        reloads
-#   media/ *         task media:build      media.stamp      reloads
-#
-#   * and renderer/vendored/, the texture transcoder that task also copies
+#   media/           task media:build      media.stamp      reloads
 #
 # The watched paths are disjoint and none of them contains build output
 # (dist/, app/build/, renderer/target/), so a save rebuilds exactly one part
@@ -85,4 +83,4 @@ tasks:
     internal: true
     dir: '{{.ROOT_DIR}}'
     cmds:
-      - '{{.WATCH}} --watch media --watch renderer/vendored -- task media:build'
+      - '{{.WATCH}} --watch media -- task media:build'

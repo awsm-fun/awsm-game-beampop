@@ -16,8 +16,7 @@ the balls it touches, and keep them off the rest of the pole. Five waves, a boss
 It needs a browser with WebGPU. The rules are in [docs/design.md](docs/design.md).
 
 It runs on three threads that share one block of memory: a C app has the rules, a Rust worker draws
-with [awsm-renderer](https://github.com/awsm-fun/awsm-renderer), and a plain JavaScript page has the
-menus and the input. It began as
+with WebGPU directly, and a plain JavaScript page has the menus and the input. It began as
 [awsm-template-simple-multithreaded-c](https://github.com/awsm-fun/awsm-template-simple-multithreaded-c).
 
 ## The rules the code must keep
@@ -39,6 +38,12 @@ The arena is a box, some spheres and a pole, so a view ray can be tested against
 metal mirror what is really there, also what is outside the picture. The neon and the beam are worked
 out along the view ray as well, which keeps them smooth at any distance. Six small textures of masks
 add the wear, made by `tools/textures.py`. All meshes are made when the game starts.
+
+There is no engine. `renderer/src/draw.rs` draws everything in one pass into one HDR picture, one
+draw call an object, solid things first and nearest first; then bloom, then the way to the screen
+(`post.wgsl`). A material is the body of a function, wrapped by `shell.wgsl`. This branch is the
+counterpart of the version built on [awsm-renderer](https://github.com/awsm-fun/awsm-renderer), with
+the same page, rules, materials and look.
 
 ## How it sounds
 
@@ -71,25 +76,22 @@ hint for any that is missing.
 
 The wasm-bindgen CLI must match the `wasm-bindgen` version in
 `renderer/Cargo.lock` exactly (`task setup` prints it). You also need a browser with WebGPU. No git
-submodules, and no separate LLVM: the renderer's `meshopt` dependency needs a
-clang that can target wasm, and the tasks use the one bundled with Emscripten
-(`em-config LLVM_ROOT`; export `CC_wasm32_unknown_unknown`,
-`CXX_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to use another).
+submodules.
 
 ```sh
 task setup   # check the toolchain, configure the C build (writes the compile database clangd reads)
 task dev     # build everything, serve at http://127.0.0.1:8000, open a browser, watch for changes
 ```
 
-The first build compiles awsm-renderer and its dependencies: several minutes,
-once per Rust profile (dev and release are separate). CI runs on Ubuntu.
+The first build compiles the dependencies too, once per Rust profile (dev and
+release are separate). CI runs on Ubuntu.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
     DOM["main thread: dom/<br/>plain JavaScript"]
-    REN["render worker: renderer/<br/>Rust, awsm-renderer, WebGPU"]
+    REN["render worker: renderer/<br/>Rust, WebGPU"]
     APP["app worker: app/<br/>C23, Emscripten"]
     subgraph BLOCK["bridge block, in the app's shared WebAssembly.Memory"]
         CLOCK["header: handshake, frame clock, section table"]
@@ -132,7 +134,7 @@ app/src/game/                 every rule: balls, pole, waves, score, camera (C)
 app/src/runtime/              the step loop, and bridge.h: the contract between the threads
 app/tests/                    tests, and a bot that plays the game (test_bot.c)
 renderer/src/stage/           the look: meshes, WGSL materials, textures, effects (Rust)
-renderer/src/                 start-up, the frame loop, the bridge's other side
+renderer/src/                 start-up, the frame loop, drawing (draw.rs), the bridge's other side
 dom/game.js, dom/ui/          title, HUD, menus, input (plain JavaScript)
 dom/audio/                    what sounds when; mix.js has every level of the mix
 audio/                        renders the sounds in the page (Rust)
@@ -247,9 +249,5 @@ Licensed under either the MIT licence (`LICENSE-MIT`) or the Apache Licence
 
 | Path | What | Licence |
 | --- | --- | --- |
-| `renderer/vendored/basis/` | [Basis Universal](https://github.com/BinomialLLC/basis_universal) transcoder | Apache-2.0 |
-| `renderer/vendored/workers/basis-worker.js` | the Basis worker from [awsm-renderer](https://github.com/awsm-fun/awsm-renderer) | MIT OR Apache-2.0 |
 | `dom/assets/fonts/` | Exo 2 and Montserrat | OFL-1.1 (texts next to them) |
 | `tools/coi-serviceworker.js` | coi-serviceworker v0.1.7 | MIT |
-
-The Basis transcoder is only fetched for scenes with KTX2 textures, and this one has none.

@@ -1,15 +1,9 @@
 //! Splinters that fly and fall. One mesh, many instances, moved here on the
 //! CPU: a few hundred are cheap.
 
-use awsm_renderer::instances::InstanceAttr;
-use awsm_renderer::materials::MaterialKey;
-use awsm_renderer::meshes::MeshKey;
-use awsm_renderer::shadows::MeshShadowFlags;
-use awsm_renderer::transforms::{Transform, TransformKey};
-use awsm_renderer::AwsmRenderer;
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
-use super::shapes;
+use crate::draw::{Instance, Renderer};
 
 const SPLINTERS: usize = 360;
 const GRAVITY: f32 = 9.0;
@@ -39,52 +33,22 @@ struct Splinter {
 }
 
 pub struct Sparks {
-    mesh: MeshKey,
-    transform: TransformKey,
     half: Vec3,
     splinters: Vec<Splinter>,
     next: usize,
     random: u32,
-    transforms: Vec<Transform>,
-    attrs: Vec<InstanceAttr>,
+    instances: Vec<Instance>,
 }
 
 impl Sparks {
-    pub fn build(
-        renderer: &mut AwsmRenderer,
-        paint: MaterialKey,
-        half: Vec3,
-    ) -> Result<Self, String> {
-        let wrong = |err| format!("could not make the splinters: {err}");
-        let transform = renderer.transforms.insert(Transform::IDENTITY, None);
-        let mesh = renderer
-            .add_raw_mesh(shapes::splinter(), transform, paint)
-            .map_err(wrong)?;
-        let _ = renderer.set_mesh_shadow_flags(
-            mesh,
-            MeshShadowFlags {
-                cast: false,
-                receive: false,
-            },
-        );
-        let transforms = vec![nothing(); SPLINTERS];
-        let attrs = vec![InstanceAttr::from_rgba_alpha_size([0.0; 4], 1.0, 1.0); SPLINTERS];
-        renderer
-            .enable_mesh_instancing_opaque(mesh, &transforms)
-            .map_err(wrong)?;
-        renderer
-            .set_mesh_instance_attrs(transform, &attrs)
-            .map_err(wrong)?;
-        Ok(Self {
-            mesh,
-            transform,
+    pub fn new(half: Vec3) -> Self {
+        Self {
             half,
             splinters: Vec::with_capacity(SPLINTERS),
             next: 0,
             random: 0x9e37_79b9,
-            transforms,
-            attrs,
-        })
+            instances: Vec::with_capacity(SPLINTERS),
+        }
     }
 
     fn unit(&mut self) -> f32 {
@@ -125,10 +89,10 @@ impl Sparks {
         }
     }
 
-    pub fn update(&mut self, renderer: &mut AwsmRenderer, dt: f32) {
-        for (i, s) in self.splinters.iter_mut().enumerate() {
+    pub fn update(&mut self, renderer: &mut Renderer, dt: f32) -> Result<(), String> {
+        self.instances.clear();
+        for s in &mut self.splinters {
             if s.age >= s.life {
-                self.transforms[i] = nothing();
                 continue;
             }
             s.age += dt;
@@ -155,28 +119,14 @@ impl Sparks {
             let turn = Quat::from_rotation_arc(Vec3::Y, along)
                 * Quat::from_axis_angle(s.axis, s.spin * s.age * (1.0 - (pace / 6.0).min(1.0)));
             let size = s.size * left.sqrt();
-            self.transforms[i] = Transform {
-                translation: s.at,
-                rotation: turn,
-                scale: Vec3::new(size, size * (1.0 + streak), size).max(Vec3::splat(1e-4)),
-            };
-            let ink = s.ink.lerp(Vec3::ONE, (left - 0.8).max(0.0) * 2.0);
-            self.attrs[i] = tint(ink * (0.35 + 0.65 * left));
+            let scale = Vec3::new(size, size * (1.0 + streak), size).max(Vec3::splat(1e-4));
+            let rows = Mat4::from_scale_rotation_translation(scale, turn, s.at).transpose();
+            let ink = s.ink.lerp(Vec3::ONE, (left - 0.8).max(0.0) * 2.0) * (0.35 + 0.65 * left);
+            self.instances.push(Instance {
+                rows: [rows.x_axis, rows.y_axis, rows.z_axis],
+                ink: ink.clamp(Vec3::ZERO, Vec3::ONE).extend(1.0),
+            });
         }
-        // The counts never change, so neither can fail.
-        let _ = renderer.set_mesh_instances(self.mesh, &self.transforms);
-        let _ = renderer.set_mesh_instance_attrs(self.transform, &self.attrs);
-    }
-}
-
-fn tint(ink: Vec3) -> InstanceAttr {
-    InstanceAttr::from_rgba_alpha_size([ink.x, ink.y, ink.z, 1.0], 1.0, 1.0)
-}
-
-fn nothing() -> Transform {
-    Transform {
-        translation: Vec3::new(0.0, -50.0, 0.0),
-        rotation: Quat::IDENTITY,
-        scale: Vec3::splat(1e-4),
+        renderer.set_instances(&self.instances)
     }
 }

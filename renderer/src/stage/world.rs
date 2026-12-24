@@ -1,6 +1,6 @@
 //! The world block: this frame's state as the WGSL sees it.
 //!
-//! Every material has one buffer slot, `world`, that holds these vec4s. The
+//! Every material reads these vec4s from one uniform buffer (`bp_world`). The
 //! readers are the `bp_*` functions in `wgsl/common.wgsl`; the layout is here
 //! and there, and nowhere else. Change them together.
 
@@ -15,7 +15,7 @@ const SPIN: usize = 72;
 const RIPPLE: usize = 104;
 const RIPPLE_B: usize = 128;
 const MODE: usize = RIPPLE_B + RIPPLES;
-const VEC4S: usize = MODE + 1;
+pub const VEC4S: usize = MODE + 1;
 
 pub struct World {
     rows: Vec<Vec4>,

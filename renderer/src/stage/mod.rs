@@ -2,12 +2,12 @@
 //!
 //! The game (app/src/game/) says where things are, in pose slots, and sends an
 //! effect when something happens. docs/design.md has both tables. The stage
-//! makes the meshes and materials when the scene has loaded, and every frame
+//! makes the meshes when the scene has loaded, and every frame
 //! turns those numbers into light:
 //!
 //! * [`world`]: this frame's state as one block of numbers, which every
 //!   material reads;
-//! * [`materials`] and `wgsl/`: the materials;
+//! * [`LOOKS`] and `wgsl/`: the materials;
 //! * [`shapes`]: the meshes;
 //! * [`textures`]: the masks the materials read;
 //! * [`sparks`]: the splinters.
@@ -15,30 +15,22 @@
 //! What lives only for a moment (rings in the glass, shells, splinters) lives
 //! here and never goes back to the game.
 
-mod materials;
 mod shapes;
 mod sparks;
 pub mod textures;
 mod world;
 
-use awsm_renderer::core::pipeline::primitive::FrontFace;
-use awsm_renderer::materials::MaterialKey;
-use awsm_renderer::meshes::geometry::GeometryKey;
-use awsm_renderer::meshes::MeshKey;
-use awsm_renderer::raw_mesh::{AddMeshOpts, RawMeshData};
-use awsm_renderer::shadows::MeshShadowFlags;
-use awsm_renderer::transforms::{Transform, TransformKey};
-use awsm_renderer::AwsmRenderer;
-use awsm_renderer_materials::dynamic_layout::{FieldType, UniformValue};
-use awsm_renderer_scene::Scene;
-use glam::{Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 
-use self::materials::{set_uniforms, Look, Paint};
 use self::sparks::{Burst, Sparks};
 use self::world::{World, BALLS, RIPPLES};
 use crate::bridge::{bridge_hash, Fx};
-use crate::scene::SceneIndex;
+use crate::draw::{Look, MeshData, Numbers, ObjectId, Renderer};
+use crate::scene::Scene;
 use crate::slots::Slots;
+
+/// How long the world block is.
+pub const WORLD_WORDS: usize = world::VEC4S * 4;
 
 /// The pose slots, as docs/design.md has them. Balls are 0 to 31.
 const SLOT_POLE: usize = 32;
@@ -71,13 +63,13 @@ mod fx {
     pub const CLASH: u32 = 13;
 }
 
-const LOOKS: [Look; 11] = [
+pub const LOOKS: [Look; 11] = [
     Look {
         name: "ball",
         wgsl: include_str!("wgsl/ball.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[("skin", "skin")],
     },
     Look {
@@ -85,7 +77,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/floor.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[("shape", "floor-shape"), ("wear", "floor-wear")],
     },
     Look {
@@ -93,7 +85,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/solid.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[("metal", "metal"), ("signs", "signs")],
     },
     Look {
@@ -101,7 +93,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/backdrop.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[],
     },
     Look {
@@ -109,7 +101,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/spark.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: true,
         textures: &[],
     },
     Look {
@@ -117,7 +109,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/glass.wgsl"),
         blend: true,
         double_sided: true,
-        uniforms: &[],
+        instanced: false,
         textures: &[("etch", "glass")],
     },
     Look {
@@ -125,7 +117,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/beam.wgsl"),
         blend: true,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[],
     },
     Look {
@@ -133,7 +125,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/bubble.wgsl"),
         blend: true,
         double_sided: false,
-        uniforms: &[("seed", FieldType::F32), ("formed", FieldType::F32)],
+        instanced: false,
         textures: &[],
     },
     Look {
@@ -141,12 +133,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/burst.wgsl"),
         blend: true,
         double_sided: false,
-        uniforms: &[
-            ("ink", FieldType::Vec3),
-            ("kind", FieldType::F32),
-            ("age", FieldType::F32),
-            ("seed", FieldType::F32),
-        ],
+        instanced: false,
         textures: &[],
     },
     Look {
@@ -154,7 +141,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/hall.wgsl"),
         blend: false,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[("metal", "metal")],
     },
     Look {
@@ -162,7 +149,7 @@ const LOOKS: [Look; 11] = [
         wgsl: include_str!("wgsl/neon.wgsl"),
         blend: true,
         double_sided: false,
-        uniforms: &[],
+        instanced: false,
         textures: &[],
     },
 ];
@@ -177,6 +164,9 @@ const BUBBLE: usize = 7;
 const BURST: usize = 8;
 const HALL: usize = 9;
 const NEON: usize = 10;
+/// The ones that hide what is behind them, small and near ones first: what is
+/// hidden is never shaded.
+pub const ORDER: [usize; 6] = [BALL, SOLID, SPARK, FLOOR, HALL, BACKDROP];
 
 /// The pillars of the hall: how many, and how far from the middle.
 const PILLARS: usize = 14;
@@ -218,11 +208,8 @@ const BURSTS: usize = 14;
 /// One ball's meshes. A slot can hold any kind, so it has both; at most one
 /// is shown.
 struct BallView {
-    /// Under the slot's node, whose scale is the radius.
-    transform: TransformKey,
-    solid: MeshKey,
-    bubble: MeshKey,
-    bubble_paint: MaterialKey,
+    solid: ObjectId,
+    bubble: ObjectId,
     shown: Shown,
 }
 
@@ -235,9 +222,7 @@ enum Shown {
 
 /// A shell: what it is and how far along.
 struct Shell {
-    transform: TransformKey,
-    mesh: MeshKey,
-    paint: MaterialKey,
+    object: ObjectId,
     live: Option<ShellLife>,
 }
 
@@ -276,11 +261,8 @@ struct Sweep {
 }
 
 pub struct Stage {
-    paints: Vec<Paint>,
-    /// What hangs from the scene's nodes, by their names.
-    hooks: Vec<(String, TransformKey)>,
-    ground: TransformKey,
-    sky: MeshKey,
+    ground: ObjectId,
+    sky: ObjectId,
     simple: bool,
     world: World,
     half: Vec3,
@@ -291,11 +273,13 @@ pub struct Stage {
     next_ripple: usize,
     sweep: Option<Sweep>,
     sparks: Sparks,
-    carriage: TransformKey,
-    bridge: TransformKey,
+    /// The foot, the rod and the trolley, with how high each sits on the pole.
+    pole: [(ObjectId, f32); 3],
+    carriage: ObjectId,
+    bridge: ObjectId,
     /// Each with the direction it stands in.
-    pillars: Vec<(MeshKey, Vec3)>,
-    beam: TransformKey,
+    pillars: Vec<(ObjectId, Vec3)>,
+    beam: ObjectId,
     pole_at: Vec3,
     /// The colours now. They drift towards the wave's.
     colors: [Vec3; 3],
@@ -308,139 +292,78 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// Makes everything. Call it before the scene is loaded, which compiles the
-    /// pipelines, and [`Self::hang_on`] after.
-    pub fn build(
-        renderer: &mut AwsmRenderer,
-        scene: &Scene,
-        images: textures::Images,
-    ) -> Result<Self, String> {
+    /// Makes everything.
+    pub fn build(renderer: &mut Renderer, scene: &Scene) -> Result<Self, String> {
         let arena = scene
-            .nodes
-            .iter()
-            .find(|node| node.name == "Arena")
-            .map(|node| Vec3::from(node.transform.scale))
+            .find(bridge_hash("Arena"))
+            .map(|i| scene.nodes()[i].place.scale)
             .ok_or("the scene has no node named Arena")?;
         let half = Vec3::new(arena.x * 0.5, arena.y, arena.z * 0.5);
-
         let mut world = World::new();
         world.arena(half, 0);
-        world.pole(Vec3::ZERO, 0.0, 0.5, 0.0, 0.0);
-        world.colors(THEMES[0][0], THEMES[0][1], THEMES[0][2]);
-        let words = world.words().to_vec();
-        let textures = textures::add(renderer, images)?;
-        let mut paints = Vec::new();
-        for look in &LOOKS {
-            paints.push(Paint::register(renderer, look, &textures, &words)?);
-        }
 
-        let mut maker = Maker {
-            renderer: &mut *renderer,
-            hooks: Vec::new(),
+        let mut make = |mesh: MeshData, look: usize| {
+            let mesh = renderer.mesh(&mesh)?;
+            Ok::<_, String>(renderer.object(mesh, look, true))
         };
-        let solid = paints[SOLID].instance(maker.renderer);
-        let glass = paints[GLASS].instance(maker.renderer);
-
         // The room.
-        let floor = paints[FLOOR].instance(maker.renderer);
-        let ground = maker.fixed(shapes::ground(GROUND), floor)?.0;
-        let backdrop = paints[BACKDROP].instance(maker.renderer);
-        let (sky, sky_mesh) = maker.fixed(shapes::sphere(48, 24, true), backdrop)?;
-        place(
-            maker.renderer,
-            sky,
-            Vec3::ZERO,
-            Quat::IDENTITY,
-            Vec3::splat(120.0),
-        );
-
-        let hall = paints[HALL].instance(maker.renderer);
-        let shape = maker.geometry(shapes::pillar());
-        let mut pillars = Vec::new();
-        for i in 0..PILLARS {
-            let turn = (i as f32 + 0.5) / PILLARS as f32 * std::f32::consts::TAU;
-            let at = Vec3::new(turn.cos(), 0.0, turn.sin());
-            let key = maker.renderer.transforms.insert(Transform::IDENTITY, None);
-            // Their seams look at the arena.
-            let facing = Quat::from_rotation_arc(Vec3::Z, -at);
-            place(maker.renderer, key, at * HALL_RADIUS, facing, Vec3::ONE);
-            pillars.push((maker.mesh(shape, key, hall, false)?, at));
-        }
-
+        let ground = make(shapes::ground(GROUND), FLOOR)?;
+        let sky = make(shapes::sphere(48, 24, true), BACKDROP)?;
         // The box.
-        maker.fixed(shapes::corners(arena), solid)?;
-        let neon = paints[NEON].instance(maker.renderer);
-        maker.fixed(shapes::sleeves(arena), neon)?;
+        make(shapes::corners(arena), SOLID)?;
+        make(shapes::sleeves(arena), NEON)?;
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
             .map(|(x, z)| Vec3::new(x * half.x, 0.0, z * half.z));
         for i in 0..4 {
-            maker.fixed(
+            make(
                 shapes::pane(corners[i], corners[(i + 1) % 4], arena.y),
-                glass,
+                GLASS,
             )?;
         }
+        // The pole, and what it hangs from.
+        let pole = [
+            (make(shapes::foot(), SOLID)?, 0.0),
+            (make(shapes::rod(arena.y), SOLID)?, 0.0),
+            (make(shapes::trolley(), SOLID)?, arena.y),
+        ];
+        make(shapes::tracks(arena), SOLID)?;
+        let bridge = make(shapes::bridge(arena), SOLID)?;
+        let carriage = make(shapes::carriage(), SOLID)?;
+        let beam = make(shapes::beam_space(), BEAM)?;
+        make(shapes::splinter(), SPARK)?;
 
-        // The pole. The game moves the node it hangs from.
-        let pole = maker.hook("Pole");
-        maker.under(pole, shapes::foot(), solid)?;
-        maker.under(pole, shapes::rod(arena.y), solid)?;
-        let trolley = maker.under(pole, shapes::trolley(), solid)?.0;
-        place(
-            maker.renderer,
-            trolley,
-            Vec3::Y * arena.y,
-            Quat::IDENTITY,
-            Vec3::ONE,
-        );
-        // What it hangs from.
-        maker.fixed(shapes::tracks(arena), solid)?;
-        let bridge = maker.fixed(shapes::bridge(arena), solid)?.0;
-        let carriage = maker.under(pole, shapes::carriage(), solid)?.0;
-        let beam_paint = paints[BEAM].instance(maker.renderer);
-        let beam = maker.under(pole, shapes::beam_space(), beam_paint)?.0;
+        renderer.place(sky, Mat4::from_scale(Vec3::splat(120.0)));
+        let shape = renderer.mesh(&shapes::pillar())?;
+        let pillars = (0..PILLARS).map(|i| {
+            let turn = (i as f32 + 0.5) / PILLARS as f32 * std::f32::consts::TAU;
+            let at = Vec3::new(turn.cos(), 0.0, turn.sin());
+            // Their seams look at the arena.
+            let facing = Quat::from_rotation_arc(Vec3::Z, -at);
+            let pillar = renderer.object(shape, HALL, true);
+            let place = Mat4::from_rotation_translation(facing, at * HALL_RADIUS);
+            renderer.place(pillar, place);
+            (pillar, at)
+        });
+        let pillars = pillars.collect();
 
-        // The balls: both looks for every slot, hidden until needed.
-        let sphere = maker.geometry(shapes::sphere(64, 32, false));
-        let ball_paint = paints[BALL].instance(maker.renderer);
-        let mut balls = Vec::new();
-        for i in 0..BALLS {
-            let node = maker.hook(&format!("Ball {i:02}"));
-            let transform = maker
-                .renderer
-                .transforms
-                .insert(Transform::IDENTITY, Some(node));
-            let bubble_paint = paints[BUBBLE].instance(maker.renderer);
-            balls.push(BallView {
-                transform,
-                solid: maker.mesh(sphere, transform, ball_paint, true)?,
-                bubble: maker.mesh(sphere, transform, bubble_paint, true)?,
-                bubble_paint,
-                shown: Shown::Nothing,
-            });
-        }
+        // The balls, with both looks for every slot, and the shells: hidden
+        // until needed.
+        let sphere = renderer.mesh(&shapes::sphere(64, 32, false))?;
+        let balls = (0..BALLS).map(|_| BallView {
+            solid: renderer.object(sphere, BALL, false),
+            bubble: renderer.object(sphere, BUBBLE, false),
+            shown: Shown::Nothing,
+        });
+        let balls = balls.collect();
+        let shells = (0..BURSTS).map(|_| Shell {
+            object: renderer.object(sphere, BURST, false),
+            live: None,
+        });
+        let shells = shells.collect();
 
-        // The shells.
-        let mut shells = Vec::new();
-        for _ in 0..BURSTS {
-            let transform = maker.renderer.transforms.insert(Transform::IDENTITY, None);
-            let paint = paints[BURST].instance(maker.renderer);
-            shells.push(Shell {
-                transform,
-                mesh: maker.mesh(sphere, transform, paint, true)?,
-                paint,
-                live: None,
-            });
-        }
-
-        let spark_paint = paints[SPARK].instance(maker.renderer);
-        let sparks = Sparks::build(maker.renderer, spark_paint, half)?;
-
-        let hooks = maker.hooks;
         Ok(Self {
-            paints,
-            hooks,
             ground,
-            sky: sky_mesh,
+            sky,
             simple: false,
             world,
             half,
@@ -450,7 +373,8 @@ impl Stage {
             ripples: [None; RIPPLES],
             next_ripple: 0,
             sweep: None,
-            sparks,
+            sparks: Sparks::new(half),
+            pole,
             carriage,
             bridge,
             pillars,
@@ -461,23 +385,6 @@ impl Stage {
             power: 0.0,
             power_goal: 1.0,
         })
-    }
-
-    /// Hangs the pole and the balls on the nodes the game moves.
-    pub fn hang_on(
-        &mut self,
-        renderer: &mut AwsmRenderer,
-        scene: &SceneIndex,
-    ) -> Result<(), String> {
-        for (name, hook) in self.hooks.drain(..) {
-            let node = scene
-                .find(bridge_hash(&name))
-                .ok_or_else(|| format!("the scene has no node named {name}"))?;
-            let node = scene.nodes()[node].transform;
-            renderer.transforms.set_parent(hook, Some(node));
-        }
-        renderer.update_transforms();
-        Ok(())
     }
 
     /// Something happened in the game (`BRIDGE_CMD_FX`).
@@ -734,25 +641,25 @@ impl Stage {
         });
     }
 
-    /// Simple reflections, for slow devices.
-    /// The hall goes dark: a pixel with nothing in it
-    /// costs next to nothing.
-    pub fn set_simple(&mut self, renderer: &mut AwsmRenderer, simple: bool) {
+    /// Simple graphics, for slow devices: no bloom, fewer reflections, and the
+    /// hall goes dark, because a pixel with nothing in it costs next to nothing.
+    pub fn set_simple(&mut self, renderer: &mut Renderer, simple: bool) {
         self.simple = simple;
         self.world.mode(simple);
-        let _ = renderer.set_mesh_hidden(self.sky, simple);
+        renderer.set_bloom(!simple);
+        renderer.show(self.sky, !simple);
         let size = if simple { self.half.x + 5.0 } else { GROUND };
-        place(
-            renderer,
-            self.ground,
-            Vec3::ZERO,
-            Quat::IDENTITY,
-            Vec3::splat(size / GROUND),
-        );
+        renderer.place(self.ground, Mat4::from_scale(Vec3::splat(size / GROUND)));
     }
 
-    /// Shows this frame. After [`Slots::apply`], before `update_transforms`.
-    pub fn update(&mut self, renderer: &mut AwsmRenderer, slots: &Slots, dt: f32, height: f32) {
+    /// Shows this frame. After [`Slots::apply`].
+    pub fn update(
+        &mut self,
+        renderer: &mut Renderer,
+        slots: &Slots,
+        dt: f32,
+        height: f32,
+    ) -> Result<(), String> {
         // A tab that was hidden comes back with a long frame.
         let dt = dt.clamp(0.0, 0.1);
         self.time = (self.time + dt) % 3600.0;
@@ -782,29 +689,25 @@ impl Stage {
             // hall: what would be in the way isn't there.
             let from = Vec3::new(camera.position.x, 0.0, camera.position.z);
             let outside = from.length() > HALL_RADIUS - 6.0;
-            for (mesh, at) in &self.pillars {
+            for (pillar, at) in &self.pillars {
                 let hidden = self.simple || (outside && at.dot(from.normalize_or_zero()) > 0.0);
-                let _ = renderer.set_mesh_hidden(*mesh, hidden);
+                renderer.show(*pillar, !hidden);
             }
         }
         self.update_pole(renderer, slots, ease(26.0));
         self.update_balls(renderer, slots);
         self.update_ripples(dt);
         self.update_shells(renderer, dt);
-        self.sparks.update(renderer, dt);
-
-        let words = self.world.words();
-        for paint in &self.paints {
-            paint.set_world(renderer, words);
-        }
+        self.sparks.update(renderer, dt)?;
+        renderer.set_world(self.world.words());
+        Ok(())
     }
 
-    fn update_pole(&mut self, renderer: &mut AwsmRenderer, slots: &Slots, quick: f32) {
-        let (at, params) = slots
-            .placement(SLOT_POLE)
-            .map_or((Vec3::ZERO, Vec3::new(0.5, 0.0, 0.0)), |p| {
-                (p.position, p.params)
-            });
+    fn update_pole(&mut self, renderer: &mut Renderer, slots: &Slots, quick: f32) {
+        let (at, turn, params) = slots.placement(SLOT_POLE).map_or(
+            (Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.5, 0.0, 0.0)),
+            |p| (p.position, p.rotation, p.params),
+        );
         self.pole_at = at;
         let (head, state, hurt) = (params.x, params.y, params.z);
         // Always lit, and at its brightest in overdrive.
@@ -814,30 +717,18 @@ impl Stage {
         let lit = if over > 0.0 { 1.0 } else { 0.6 } * self.power;
         self.glow += (lit - self.glow) * quick;
         self.world.pole(at, hurt, head, state, self.glow);
-        place(
-            renderer,
-            self.bridge,
-            Vec3::X * at.x,
-            Quat::IDENTITY,
-            Vec3::ONE,
-        );
-        place(
-            renderer,
-            self.carriage,
-            Vec3::Y * head,
-            Quat::IDENTITY,
-            Vec3::ONE,
-        );
-        place(
-            renderer,
-            self.beam,
-            Vec3::Y * 0.2,
-            Quat::IDENTITY,
-            Vec3::new(0.95, self.half.y - 0.2, 0.95),
-        );
+        renderer.place(self.bridge, Mat4::from_translation(Vec3::X * at.x));
+        let pole = Mat4::from_rotation_translation(turn, at);
+        let up = |height: f32| pole * Mat4::from_translation(Vec3::Y * height);
+        for (part, height) in self.pole {
+            renderer.place(part, up(height));
+        }
+        renderer.place(self.carriage, up(head));
+        let space = Vec3::new(0.95, self.half.y - 0.2, 0.95);
+        renderer.place(self.beam, up(0.2) * Mat4::from_scale(space));
     }
 
-    fn update_balls(&mut self, renderer: &mut AwsmRenderer, slots: &Slots) {
+    fn update_balls(&mut self, renderer: &mut Renderer, slots: &Slots) {
         let mut count = 0;
         for (i, view) in self.balls.iter_mut().enumerate() {
             let ball = slots.placement(i).filter(|p| p.size > 0.01);
@@ -848,32 +739,30 @@ impl Stage {
             };
             if shown != view.shown {
                 view.shown = shown;
-                // The keys are the stage's own and live as long as it does.
-                let _ = renderer.set_mesh_hidden(view.solid, shown != Shown::Solid);
-                let _ = renderer.set_mesh_hidden(view.bubble, shown != Shown::Bubble);
+                renderer.show(view.solid, shown == Shown::Solid);
+                renderer.show(view.bubble, shown == Shown::Bubble);
             }
             let Some(ball) = ball else { continue };
             let formed = ball.params.z.clamp(0.0, 1.0);
             // It grows out of a point and overshoots a little.
             let grown = formed - 1.0;
             let grown = (1.0 + 2.4 * grown.powi(3) + 1.4 * grown.powi(2)).clamp(0.02, 1.2);
-            place(
-                renderer,
-                view.transform,
-                Vec3::ZERO,
-                Quat::IDENTITY,
-                Vec3::splat(grown),
-            );
+            let radius = Vec3::splat(ball.size * grown);
+            let place = Mat4::from_scale_rotation_translation(radius, ball.rotation, ball.position);
             let seed = i as f32 * 1.7;
             let look = Vec4::new(ball.params.x.round(), ball.params.y, formed, seed);
             self.world
                 .ball(count, ball.position, ball.size * grown, look, ball.rotation);
             if shown == Shown::Bubble {
-                set_uniforms(
-                    renderer,
-                    view.bubble_paint,
-                    &[UniformValue::F32(seed), UniformValue::F32(formed)],
-                );
+                renderer.place(view.bubble, place);
+                let numbers = Numbers {
+                    seed,
+                    formed,
+                    ..Numbers::default()
+                };
+                renderer.numbers(view.bubble, &numbers);
+            } else {
+                renderer.place(view.solid, place);
             }
             count += 1;
         }
@@ -910,7 +799,7 @@ impl Stage {
         }
     }
 
-    fn update_shells(&mut self, renderer: &mut AwsmRenderer, dt: f32) {
+    fn update_shells(&mut self, renderer: &mut Renderer, dt: f32) {
         for shell in &mut self.shells {
             let Some(live) = &mut shell.live else {
                 continue;
@@ -920,11 +809,11 @@ impl Stage {
             let age = live.age / live.life;
             if age >= 1.0 {
                 shell.live = None;
-                let _ = renderer.set_mesh_hidden(shell.mesh, true);
+                renderer.show(shell.object, false);
                 continue;
             }
             if first {
-                let _ = renderer.set_mesh_hidden(shell.mesh, false);
+                renderer.show(shell.object, true);
             }
             let ease = 1.0 - (1.0 - age).powi(3);
             let radius = live.from + (live.to - live.from) * ease;
@@ -934,95 +823,16 @@ impl Stage {
                 live.at
             };
             let turn = Quat::from_rotation_y(live.seed * 6.0 + age);
-            place(renderer, shell.transform, at, turn, Vec3::splat(radius));
-            set_uniforms(
-                renderer,
-                shell.paint,
-                &[
-                    UniformValue::Vec3(live.ink.to_array()),
-                    UniformValue::F32(live.kind),
-                    UniformValue::F32(age),
-                    UniformValue::F32(live.seed),
-                ],
-            );
+            let place = Mat4::from_scale_rotation_translation(Vec3::splat(radius), turn, at);
+            renderer.place(shell.object, place);
+            let numbers = Numbers {
+                ink: live.ink,
+                kind: live.kind,
+                age,
+                seed: live.seed,
+                formed: 1.0,
+            };
+            renderer.numbers(shell.object, &numbers);
         }
-    }
-}
-
-fn place(renderer: &mut AwsmRenderer, key: TransformKey, at: Vec3, turn: Quat, scale: Vec3) {
-    let transform = Transform {
-        translation: at,
-        rotation: turn,
-        scale,
-    };
-    // Fails only for a transform that is gone; the stage's live as long as it.
-    let _ = renderer.transforms.set_local(key, transform);
-}
-
-/// Shortens the making of meshes.
-struct Maker<'a> {
-    renderer: &'a mut AwsmRenderer,
-    hooks: Vec<(String, TransformKey)>,
-}
-
-impl Maker<'_> {
-    /// Stands in for the node with this name until the scene is there.
-    fn hook(&mut self, name: &str) -> TransformKey {
-        let key = self.renderer.transforms.insert(Transform::IDENTITY, None);
-        self.hooks.push((name.to_owned(), key));
-        key
-    }
-
-    fn geometry(&mut self, mesh: RawMeshData) -> GeometryKey {
-        let source = mesh.into_geometry_source(FrontFace::Ccw);
-        self.renderer.register_geometry(source)
-    }
-
-    fn mesh(
-        &mut self,
-        geometry: GeometryKey,
-        transform: TransformKey,
-        paint: MaterialKey,
-        hidden: bool,
-    ) -> Result<MeshKey, String> {
-        let opts = AddMeshOpts {
-            hidden,
-            ..AddMeshOpts::default()
-        };
-        let mesh = self
-            .renderer
-            .add_mesh(geometry, paint, transform, opts)
-            .map_err(|err| format!("could not make a mesh: {err}"))?;
-        let _ = self.renderer.set_mesh_shadow_flags(
-            mesh,
-            MeshShadowFlags {
-                cast: false,
-                receive: false,
-            },
-        );
-        Ok(mesh)
-    }
-
-    fn under(
-        &mut self,
-        parent: TransformKey,
-        mesh: RawMeshData,
-        paint: MaterialKey,
-    ) -> Result<(TransformKey, MeshKey), String> {
-        let transform = self
-            .renderer
-            .transforms
-            .insert(Transform::IDENTITY, Some(parent));
-        let geometry = self.geometry(mesh);
-        Ok((transform, self.mesh(geometry, transform, paint, false)?))
-    }
-
-    fn fixed(
-        &mut self,
-        mesh: RawMeshData,
-        paint: MaterialKey,
-    ) -> Result<(TransformKey, MeshKey), String> {
-        let root = self.renderer.transforms.root_node;
-        self.under(root, mesh, paint)
     }
 }

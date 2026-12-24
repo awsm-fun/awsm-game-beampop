@@ -14,14 +14,3 @@ target = "wasm32-unknown-unknown"
 # the build fails with errors about missing `Gpu…` types; add
 # `--cfg=web_sys_unstable_apis` to it. (`task renderer:*` does that for you.)
 rustflags = ["--cfg=web_sys_unstable_apis"]
-
-# One dependency (`meshopt`) compiles C++ to wasm and needs a clang that can
-# target wasm32, which Apple's clang cannot. `task renderer:*` points the build
-# at Emscripten's bundled LLVM automatically. If you run cargo directly (or use
-# rust-analyzer), export these yourself first:
-#
-#   CC_wasm32_unknown_unknown=<llvm>/bin/clang
-#   CXX_wasm32_unknown_unknown=<llvm>/bin/clang++
-#   AR_wasm32_unknown_unknown=<llvm>/bin/llvm-ar
-#
-# where <llvm>/bin is what `em-config LLVM_ROOT` prints.

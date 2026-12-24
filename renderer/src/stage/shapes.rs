@@ -3,8 +3,9 @@
 
 use std::f32::consts::TAU;
 
-use awsm_renderer::raw_mesh::RawMeshData;
 use glam::Vec3;
+
+use crate::draw::MeshData;
 
 /// Vertex colour of `solid.wgsl`: how much light, which colour, which part,
 /// and the metal's finish.
@@ -34,14 +35,10 @@ pub const CAP_TOP: Paint = [0.0, 3.0, 3.0, 0.0];
 
 #[derive(Default)]
 pub struct Shape {
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    /// In metres, for textures. (Set 0: the renderer takes its filtering from
-    /// how fast this one changes.)
-    metres: Vec<[f32; 2]>,
-    /// 0 to 1 across the part, for what is drawn on it.
-    parts: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
+    /// Position, normal, the place in metres (for textures; their filtering is
+    /// taken from how fast it changes), the place from 0 to 1 across the part
+    /// (for what is drawn on it), paint.
+    corners: Vec<[f32; 14]>,
     indices: Vec<u32>,
 }
 
@@ -54,12 +51,14 @@ impl Shape {
         part: [f32; 2],
         paint: Paint,
     ) -> u32 {
-        self.positions.push(position.to_array());
-        self.normals.push(normal.normalize_or_zero().to_array());
-        self.metres.push(metres);
-        self.parts.push(part);
-        self.colors.push(paint);
-        self.positions.len() as u32 - 1
+        let mut corner = [0.0; 14];
+        corner[0..3].copy_from_slice(&position.to_array());
+        corner[3..6].copy_from_slice(&normal.normalize_or_zero().to_array());
+        corner[6..8].copy_from_slice(&metres);
+        corner[8..10].copy_from_slice(&part);
+        corner[10..14].copy_from_slice(&paint);
+        self.corners.push(corner);
+        self.corners.len() as u32 - 1
     }
 
     /// Four corners, counter-clockwise seen from where `normal` points.
@@ -132,7 +131,7 @@ impl Shape {
             if dr.abs() + dy.abs() < 1e-6 {
                 continue;
             }
-            let first = self.positions.len() as u32;
+            let first = self.corners.len() as u32;
             // A whole number of metres around, so that textures close.
             let around = ((r0 + r1) * 0.5 * TAU).ceil();
             let up = |r: f32, y: f32| y + r;
@@ -162,20 +161,16 @@ impl Shape {
         }
     }
 
-    pub fn raw(self) -> RawMeshData {
-        RawMeshData {
-            positions: self.positions,
-            normals: Some(self.normals),
-            uv_sets: vec![self.metres, self.parts],
-            colors: Some(self.colors),
+    pub fn raw(self) -> MeshData {
+        MeshData {
+            corners: self.corners,
             indices: self.indices,
-            ..RawMeshData::default()
         }
     }
 }
 
 /// A unit sphere. `inward`: seen from inside.
-pub fn sphere(sides: u32, rings: u32, inward: bool) -> RawMeshData {
+pub fn sphere(sides: u32, rings: u32, inward: bool) -> MeshData {
     let mut shape = Shape::default();
     let sign = if inward { -1.0 } else { 1.0 };
     for j in 0..=rings {
@@ -212,7 +207,7 @@ pub fn sphere(sides: u32, rings: u32, inward: bool) -> RawMeshData {
 }
 
 /// A flat square on the floor, `half` metres each way.
-pub fn ground(half: f32) -> RawMeshData {
+pub fn ground(half: f32) -> MeshData {
     let mut shape = Shape::default();
     let (x, z) = (Vec3::X * half, Vec3::Z * half);
     shape.quad([-x - z, -x + z, x + z, x - z], Vec3::Y, METAL);
@@ -220,7 +215,7 @@ pub fn ground(half: f32) -> RawMeshData {
 }
 
 /// One pane between two corners of the floor, `height` high.
-pub fn pane(from: Vec3, to: Vec3, height: f32) -> RawMeshData {
+pub fn pane(from: Vec3, to: Vec3, height: f32) -> MeshData {
     let mut shape = Shape::default();
     let up = Vec3::Y * height;
     let outward = Vec3::new((from.x + to.x) * 0.5, 0.0, (from.z + to.z) * 0.5);
@@ -229,7 +224,7 @@ pub fn pane(from: Vec3, to: Vec3, height: f32) -> RawMeshData {
 }
 
 /// A splinter: a long, thin diamond.
-pub fn splinter() -> RawMeshData {
+pub fn splinter() -> MeshData {
     let mut shape = Shape::default();
     let ring = [
         Vec3::new(0.22, 0.0, 0.0),
@@ -254,7 +249,7 @@ pub fn splinter() -> RawMeshData {
 }
 
 /// The space the neon along the twelve edges is drawn in.
-pub fn sleeves(size: Vec3) -> RawMeshData {
+pub fn sleeves(size: Vec3) -> MeshData {
     let mut shape = Shape::default();
     let half = Vec3::new(size.x * 0.5, size.y, size.z * 0.5);
     let wide = 0.17;
@@ -289,7 +284,7 @@ pub fn sleeves(size: Vec3) -> RawMeshData {
 }
 
 /// The dark brackets in the eight corners. `size`: width, height, depth.
-pub fn corners(size: Vec3) -> RawMeshData {
+pub fn corners(size: Vec3) -> MeshData {
     let mut shape = Shape::default();
     let half = Vec3::new(size.x * 0.5, size.y, size.z * 0.5);
     for x in [-1.0, 1.0] {
@@ -333,7 +328,7 @@ fn corner(shape: &mut Shape, at: Vec3, inward: Vec3) {
 }
 
 /// The pole's foot. Everything is around the origin.
-pub fn foot() -> RawMeshData {
+pub fn foot() -> MeshData {
     let mut shape = Shape::default();
     shape.lathe(
         &[
@@ -358,7 +353,7 @@ pub fn foot() -> RawMeshData {
 }
 
 /// The rod, from the foot to the cap.
-pub fn rod(height: f32) -> RawMeshData {
+pub fn rod(height: f32) -> MeshData {
     let mut shape = Shape::default();
     shape.lathe(&[(0.10, 0.3, METAL), (0.10, height - 0.3, METAL)], 32);
     // Two thin lines of light run along it.
@@ -375,7 +370,7 @@ pub fn rod(height: f32) -> RawMeshData {
 
 /// What the pole hangs from: a clamp under the top of the box, a neck, and a
 /// trolley above it that rides on the bridge. 0 is the top of the box.
-pub fn trolley() -> RawMeshData {
+pub fn trolley() -> MeshData {
     let mut shape = Shape::default();
     shape.lathe(
         &[
@@ -424,7 +419,7 @@ pub fn trolley() -> RawMeshData {
 }
 
 /// The two tracks along the long upper edges. They never move.
-pub fn tracks(size: Vec3) -> RawMeshData {
+pub fn tracks(size: Vec3) -> MeshData {
     let mut shape = Shape::default();
     for z in [-1.0, 1.0] {
         let at = z * (size.z * 0.5 + 0.02);
@@ -455,7 +450,7 @@ pub fn tracks(size: Vec3) -> RawMeshData {
 
 /// The bridge: two girders across the box, on wheels that run on the tracks.
 /// It goes where the pole goes along x. Around x = 0, z = 0.
-pub fn bridge(size: Vec3) -> RawMeshData {
+pub fn bridge(size: Vec3) -> MeshData {
     let mut shape = Shape::default();
     let long = size.z * 0.5 + 0.10;
     let y = size.y + 0.30;
@@ -516,7 +511,7 @@ pub fn bridge(size: Vec3) -> RawMeshData {
 }
 
 /// One of the great pillars around the hall, its lit seam towards +z.
-pub fn pillar() -> RawMeshData {
+pub fn pillar() -> MeshData {
     let mut shape = Shape::default();
     let high = 15.0;
     for (x, w, d) in [(-1.55, 1.15, 1.5), (1.55, 1.15, 1.5)] {
@@ -547,7 +542,7 @@ pub fn pillar() -> RawMeshData {
 
 /// The carriage, 1.25 high: the hero. Its lower edge is at 0. The game
 /// stops it below the cap.
-pub fn carriage() -> RawMeshData {
+pub fn carriage() -> MeshData {
     let mut shape = Shape::default();
     shape.lathe(
         &[
@@ -576,7 +571,7 @@ pub fn carriage() -> RawMeshData {
 }
 
 /// The space the beam is drawn in: radius 1, height 1.
-pub fn beam_space() -> RawMeshData {
+pub fn beam_space() -> MeshData {
     let mut shape = Shape::default();
     shape.lathe(
         &[

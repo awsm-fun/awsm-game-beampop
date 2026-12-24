@@ -10,20 +10,12 @@
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::DedicatedWorkerGlobalScope;
 
-/// `{type: 'loading'}`: a scene load is starting (the app asked for the scene
-/// to be reloaded): show the loading screen again. `progress` lines follow,
-/// as during start-up, and `ready` once the scene is back on screen.
-pub fn post_loading() {
-    post("loading", &[]);
-}
-
 /// `{type: 'progress', message}`: a line for the page's loading overlay.
 pub fn post_progress(message: &str) {
     post("progress", &[("message", message.into())]);
 }
 
-/// `{type: 'ready'}`: the scene is on screen (after start-up, and again after
-/// every reload).
+/// `{type: 'ready'}`: the scene is on screen (after start-up).
 pub fn post_ready() {
     post("ready", &[]);
 }
