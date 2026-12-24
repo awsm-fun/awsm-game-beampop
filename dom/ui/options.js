@@ -5,10 +5,15 @@
 export const OPTION_RANGES = {
   sensitivity: { min: 0.25, max: 3, step: 0.05 },
   shake: { min: 0, max: 1, step: 0.05 },
+  effects: { min: 0, max: 1, step: 0.05 },
+  music: { min: 0, max: 1, step: 0.05 },
 };
 
 export function defaultOptions(reducedMotion = false) {
   return {
+    sound: true,
+    effects: 0.9,
+    music: 0.8,
     sensitivity: 1,
     invert: false,
     shake: reducedMotion ? 0 : 1,

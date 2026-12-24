@@ -5,6 +5,7 @@
 // of its size. Everything else only changes its direction.
 
 #include "game/balls.h"
+#include "game/fx.h"
 
 #include <math.h>
 
@@ -152,7 +153,7 @@ int ball_spawn(runtime_state *runtime, game_state *game, ball_kind kind, ball_si
         ball->life = HEART_TIME;
         // The pole may have come close while the ball was forming.
         ball->grace = BALL_FORM_TIME + BALL_SPLIT_GRACE;
-        runtime_play_fx(runtime, GAME_FX_SPAWN, best, VEC3_ZERO, def->radius, (uint32_t)kind);
+        fx_play(runtime, GAME_FX_SPAWN, best, VEC3_ZERO, def->radius, (uint32_t)kind);
     }
     return slot;
 }
@@ -250,8 +251,7 @@ void ball_remove(game_ball *ball) {
 static void play_bounce(runtime_state *runtime, const game_ball *ball, vec3 normal) {
     if (!ball->fading) {
         vec3 touched = vec3_sub(ball->position, vec3_scale(normal, ball->radius));
-        runtime_play_fx(runtime, GAME_FX_BOUNCE, touched, normal, ball->radius,
-                        (uint32_t)ball->kind);
+        fx_play(runtime, GAME_FX_BOUNCE, touched, normal, ball->radius, (uint32_t)ball->kind);
     }
 }
 
@@ -373,7 +373,7 @@ static void collide(runtime_state *runtime, game_ball *a, game_ball *b) {
 
     if (closing > 0.8f && a->clash_quiet <= 0.0f && b->clash_quiet <= 0.0f) {
         vec3 touched = vec3_add(a->position, vec3_scale(normal, a->radius));
-        runtime_play_fx(runtime, GAME_FX_CLASH, touched, normal, fminf(a->radius, b->radius), 0);
+        fx_play(runtime, GAME_FX_CLASH, touched, normal, fminf(a->radius, b->radius), 0);
         a->clash_quiet = 0.15f;
         b->clash_quiet = 0.15f;
         a->heat = fmaxf(a->heat, 0.4f);

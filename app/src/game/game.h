@@ -64,6 +64,8 @@ enum {
     GAME_EVENT_CLEARED = 8,
     GAME_EVENT_RESULT = 9,
     GAME_EVENT_JOINED = 10,
+    GAME_EVENT_FX = 11,
+    GAME_EVENT_MOTION = 12,
 };
 
 // Effects for the renderer (renderer/src/stage/).
@@ -272,6 +274,7 @@ typedef struct game_state {
     float wave_clock; // seconds since the wave began
     float time_left;
     bool untouched;      // not hurt in this wave
+    float motion_age;    // since the last GAME_EVENT_MOTION
     uint32_t kinds_seen; // bit per kind, for GAME_EVENT_JOINED
 
     int hearts;

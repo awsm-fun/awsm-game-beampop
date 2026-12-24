@@ -4,6 +4,7 @@
 // gets hurt.
 
 #include "game/rules.h"
+#include "game/fx.h"
 
 #include <math.h>
 
@@ -48,7 +49,7 @@ static void split(game_state *game, const game_ball *from, ball_size size) {
 }
 
 static void blast(runtime_state *runtime, game_state *game, vec3 centre) {
-    runtime_play_fx(runtime, GAME_FX_BLAST, centre, VEC3_ZERO, BLAST_RADIUS, 0);
+    fx_play(runtime, GAME_FX_BLAST, centre, VEC3_ZERO, BLAST_RADIUS, 0);
     if (!is_show(game)) {
         camera_shake(&game->camera, 0.75f);
         rules_slow_down(game, 0.15f, 0.07f);
@@ -86,7 +87,7 @@ static void heal(runtime_state *runtime, game_state *game) {
     }
     const float values[] = {(float)game->hearts, bonus};
     runtime_send_event_values(runtime, GAME_EVENT_HEAL, game->pole.position, values, 2);
-    runtime_play_fx(runtime, GAME_FX_HEAL, game->pole.position, VEC3_UP, 1.0f, 0);
+    fx_play(runtime, GAME_FX_HEAL, game->pole.position, VEC3_UP, 1.0f, 0);
 }
 
 static void hit_core(runtime_state *runtime, game_state *game, int slot) {
@@ -97,8 +98,8 @@ static void hit_core(runtime_state *runtime, game_state *game, int slot) {
     core->hits += 1;
     bool last = core->hits >= CORE_HITS;
     score_pop(runtime, game, core, last);
-    runtime_play_fx(runtime, GAME_FX_POP, core->position, core->velocity, core->radius,
-                    (uint32_t)core->kind);
+    fx_play(runtime, GAME_FX_POP, core->position, core->velocity, core->radius,
+            (uint32_t)core->kind);
     camera_shake(&game->camera, last ? 1.0f : 0.65f);
     rules_slow_down(game, 0.15f, last ? 0.09f : 0.06f);
     if (last) {
@@ -124,8 +125,7 @@ static void pop(runtime_state *runtime, game_state *game, int slot) {
     if (!is_show(game)) {
         score_pop(runtime, game, &ball, false);
     }
-    runtime_play_fx(runtime, GAME_FX_POP, ball.position, ball.velocity, ball.radius,
-                    (uint32_t)ball.kind);
+    fx_play(runtime, GAME_FX_POP, ball.position, ball.velocity, ball.radius, (uint32_t)ball.kind);
     ball_remove(&game->balls[slot]);
 
     switch (ball.kind) {
@@ -172,7 +172,7 @@ static void hurt(runtime_state *runtime, game_state *game, const game_ball *by) 
     vec3 pole = game->pole.position;
     vec3 away = vec3_normalize(vec3_flat(vec3_sub(pole, by->position)));
     vec3 touched = {pole.x, clampf(by->position.y, 0.0f, game->arena.y), pole.z};
-    runtime_play_fx(runtime, GAME_FX_HURT, touched, away, by->radius, (uint32_t)by->kind);
+    fx_play(runtime, GAME_FX_HURT, touched, away, by->radius, (uint32_t)by->kind);
     for (int i = 0; i < GAME_BALL_COUNT; ++i) {
         game_ball *ball = &game->balls[i];
         vec3 gap = vec3_flat(vec3_sub(ball->position, pole));
@@ -186,7 +186,7 @@ static void hurt(runtime_state *runtime, game_state *game, const game_ball *by) 
 
 void rules_time_up(runtime_state *runtime, game_state *game) {
     vec3 middle = {game->pole.position.x, game->arena.y * 0.5f, game->pole.position.z};
-    runtime_play_fx(runtime, GAME_FX_HURT, middle, VEC3_UP, 1.0f, (uint32_t)BALL_CHROME);
+    fx_play(runtime, GAME_FX_HURT, middle, VEC3_UP, 1.0f, (uint32_t)BALL_CHROME);
     lose_heart(runtime, game, 1.0f);
 }
 

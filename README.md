@@ -11,6 +11,7 @@ keep them off the bare pole above it. Five waves, a boss, and then on without en
 | Space, A, or the button on a touch screen | hold: the cylinder climbs. Let go: it comes back |
 | Drag, right stick | orbit the camera; wheel or pinch zooms |
 | Esc | pause |
+| M | sound on and off |
 
 It needs a browser with WebGPU. The rules are in [docs/design.md](docs/design.md).
 
@@ -38,6 +39,14 @@ The arena is a box, some spheres and a pole, so a view ray can be tested against
 metal mirror what is really there, also what is outside the picture. The neon and the beam are worked
 out along the view ray as well, which keeps them smooth at any distance. Six small textures of masks
 add the wear, made by `tools/textures.py`. All meshes are made when the game starts.
+
+## How it sounds
+
+The effects and the music are two projects of the [AWSM audio editor](https://audio.awsm.fun), made of
+oscillators, noise and filters: no recordings, so there is next to nothing to download. When the
+game has started it renders each sound once, with the editor's own engine (`audio/`), and from then on
+only plays the results. The music is nine loops that run in step; the wave, the combo and the last
+heart turn them up and down. [docs/sound.md](docs/sound.md) says more.
 
 To look at one wave: `?wave=3`. Without the page over it: `?shot`. With the loading log: `?debug`.
 Settings can be reset with `?reset`, and `?aa=taa` tries an anti-aliasing mode for one visit.
@@ -125,10 +134,14 @@ app/tests/                    tests, and a bot that plays the game (test_bot.c)
 renderer/src/stage/           the look: meshes, WGSL materials, textures, effects (Rust)
 renderer/src/                 start-up, the frame loop, the bridge's other side
 dom/game.js, dom/ui/          title, HUD, menus, input (plain JavaScript)
+dom/audio/                    what sounds when; mix.js has every level of the mix
+audio/                        renders the sounds in the page (Rust)
+media/live/audio/             the sounds and the music: two audio editor projects
 dom/runtime/                  boot, the workers; kit/ is awsm-renderer-kit's
 media/live/bundle/            scene.toml: the arena's size, the camera; the textures
 docs/design.md                the rules, and the tables the three parts share
 docs/look.md                  what it should look like
+docs/sound.md                 what it should sound like
 tools/                        dev server, checks, textures.py
 ```
 
@@ -225,7 +238,8 @@ page stay.
 
 * **Built and checked on a machine without a GPU.** Frame rate and feel on real hardware, and
   browsers other than Chrome, still need a look.
-* **No sound yet.**
+* **The sound was made by measuring, not by ear.** The first thing to do with it is listen, and turn
+  the numbers in `dom/audio/mix.js`.
 * **App state does not survive a hot swap**, and app memory is fixed at 32 MB (`app/CMakeLists.txt`).
 
 ## Licences and credits

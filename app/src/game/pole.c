@@ -4,6 +4,7 @@
 // gets hurt. Held, the trigger sends the carriage up; let go, it comes back.
 
 #include "game/pole.h"
+#include "game/fx.h"
 
 #include <math.h>
 
@@ -87,7 +88,7 @@ static void move_pole(game_state *game, vec3 move, float dt) {
 
 static void play_top(runtime_state *runtime, const game_state *game) {
     vec3 cap = {game->pole.position.x, CARRIAGE_HIGH + CARRIAGE_HEIGHT, game->pole.position.z};
-    runtime_play_fx(runtime, GAME_FX_TOP, cap, VEC3_UP, 1.0f, 0);
+    fx_play(runtime, GAME_FX_TOP, cap, VEC3_UP, 1.0f, 0);
 }
 
 // Returns true when a shot ended that popped nothing.
@@ -106,7 +107,7 @@ static bool move_carriage(runtime_state *runtime, game_state *game, pole_input i
             pole->shot = game->phase == GAME_PHASE_PLAYING;
             pole->shot_hit = false;
             game->shots += pole->shot;
-            runtime_play_fx(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
+            fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
         }
         break;
     case POLE_CLIMBING:
@@ -150,13 +151,13 @@ void pole_start_overdrive(runtime_state *runtime, game_state *game) {
     game_pole *pole = &game->pole;
     pole->overdrive = OVERDRIVE_TIME;
     pole->shot = false; // whatever was under way is no miss any more
-    runtime_play_fx(runtime, GAME_FX_OVERDRIVE, pole->position, VEC3_UP, 1.0f, 0);
+    fx_play(runtime, GAME_FX_OVERDRIVE, pole->position, VEC3_UP, 1.0f, 0);
 }
 
 static void hold_overdrive(runtime_state *runtime, game_state *game, float dt) {
     game_pole *pole = &game->pole;
     if (pole->state == POLE_READY) {
-        runtime_play_fx(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
+        fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
     }
     if (pole->carriage < CARRIAGE_HIGH) {
         pole->state = POLE_CLIMBING;

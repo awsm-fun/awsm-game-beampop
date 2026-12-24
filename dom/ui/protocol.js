@@ -13,6 +13,25 @@ export const EVENT = {
   CLEARED: 8,
   RESULT: 9,
   JOINED: 10,
+  FX: 11,
+  MOTION: 12,
+};
+
+// GAME_FX_*: what an FX event is about
+export const FX = {
+  BOUNCE: 1,
+  POP: 2,
+  BLAST: 3,
+  FIRE: 4,
+  TOP: 5,
+  HURT: 6,
+  WAVE_START: 7,
+  WAVE_CLEAR: 8,
+  GAME_OVER: 9,
+  SPAWN: 10,
+  OVERDRIVE: 11,
+  HEAL: 12,
+  CLASH: 13,
 };
 
 export const PHASE = { TITLE: 0, READY: 1, PLAYING: 2, CLEARED: 3, OVER: 4, WON: 5, PAUSED: 6 };

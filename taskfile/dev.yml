@@ -41,7 +41,7 @@ tasks:
   watch:
     internal: true
     failfast: true # if one piece dies (e.g. the port is taken), stop them all
-    deps: [server, watch-app, watch-renderer, watch-dom, watch-media]
+    deps: [server, watch-app, watch-renderer, watch-audio, watch-dom, watch-media]
 
   # (Not CMakePresets.json: a preset is only read when a build tree is first
   # configured. After changing one, run `task app:clean`.)
@@ -67,6 +67,13 @@ tasks:
         --watch renderer/src --watch renderer/web
         --watch renderer/Cargo.toml
         -- task renderer:dev
+
+  # The page notices through dom.stamp, which this touches too.
+  watch-audio:
+    internal: true
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - "{{.WATCH}} --watch audio/src --watch audio/Cargo.toml -- 'task audio:build && touch dist/dom.stamp'"
 
   watch-dom:
     internal: true

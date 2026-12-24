@@ -3,6 +3,7 @@
 #
 #   taskfile/app.yml       app:*       the C app (CMake presets in app/)
 #   taskfile/renderer.yml  renderer:*  the Rust renderer (renderer/)
+#   taskfile/audio.yml     audio:*     the sound renderer (audio/)
 #   taskfile/dom.yml       dom:*       the page (dom/)
 #   taskfile/media.yml     media:*     the scene bundle
 #   taskfile/dev.yml       dev:*       dev server + file watchers
@@ -36,6 +37,7 @@ vars:
 includes:
   app: ./taskfile/app.yml
   renderer: ./taskfile/renderer.yml
+  audio: ./taskfile/audio.yml
   dom: ./taskfile/dom.yml
   media: ./taskfile/media.yml
   dev: ./taskfile/dev.yml
@@ -102,12 +104,14 @@ tasks:
       - mkdir -p dist
       - task: renderer:release
       - task: app:release
+      - task: audio:build
       - task: media:build
       # The release build includes the COOP/COEP shim unless COI=0 (see `vars`).
       - task: dom:build
         vars: { COI: '{{if eq .COI "0"}}0{{else}}1{{end}}' }
       # Everything in dist/ is about to be public.
       - test -f dist/bundle/scene.toml
+      - test -f dist/sound/effects/project.toml
       - node tools/check-public.mjs --folder dist
 
   dev:
@@ -121,6 +125,7 @@ tasks:
       # Dev builds of everything. Each of these is incremental, so when
       # nothing changed since the last run this takes a second or two.
       - task: renderer:dev
+      - task: audio:build
       - task: media:build
       - task: dom:build
       - task: app:dev
@@ -144,6 +149,7 @@ tasks:
       - task: claude:check
       - task: app:check
       - task: renderer:check
+      - task: audio:check
       - task: dom:check
 
   public:check:

@@ -144,6 +144,8 @@ is marked `teleported`.
 | 8 | CLEARED | wave, time bonus, untouched bonus |
 | 9 | RESULT | score, wave reached, best combo, pops, shots, shots that hit, seconds played, won 0/1 |
 | 10 | JOINED | kind: this kind of ball shows up for the first time in this run |
+| 11 | FX | effect (the table above), screen x −1..1, size, variant, direction y. The same moment the stage gets it, for its sound. Not on the title |
+| 12 | MOTION | carriage height, its state, speed of the pole 0..1, screen x. 30 times a second during a run |
 
 Phases: 0 title, 1 get ready (2.2 s: balls form, the pole can move), 2 playing, 3 cleared (2.6 s),
 4 game over, 5 won, 6 paused.

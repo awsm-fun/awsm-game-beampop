@@ -56,7 +56,9 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: renderer
+          workspaces: |
+            renderer
+            audio
           cache-on-failure: true
 
       # The app: a clean configure, build and test of both presets (the tests

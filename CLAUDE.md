@@ -15,7 +15,7 @@ Read it first.
 | Scene | `media/live/bundle/scene.toml`, written by hand: it is its own original. It holds the arena's size, the camera and empty nodes; the stage makes the meshes. Textures come from `tools/textures.py` |
 | Names the code looks up | `GAME_OBJECTS` in `app/src/game/game.c`: `Ball 00` to `Ball 31`, `Pole`, `Stage`, `Camera`, `Arena` |
 | The rules | [docs/design.md](docs/design.md), with the tables the three parts share |
-| Sound | None yet |
+| Sound | Two audio editor projects, `media/live/audio/effects/` and `media/live/audio/music/`. The mix is `dom/audio/mix.js`. What each sound is for: [docs/sound.md](docs/sound.md) |
 | The look | [docs/look.md](docs/look.md) |
 | `main` | Every push to it is published on GitHub Pages at once |
 

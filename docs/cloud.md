@@ -56,8 +56,9 @@ one exception is a key that can do little harm, like the one for [live previews]
 What it can't do:
 
 - **Judge speed, smoothness or sound.** That needs a computer with a GPU.
-- **Reach what is open on your computer:** your scene editor, audio editor or Blender window. The
-  audio editor has not been tried there.
+- **Reach what is open on your computer:** your scene editor, audio editor or Blender window. A session
+  can open an audio editor of its own, though: `node tools/cloud/audio.mjs`, with `audio.awsm.fun` under
+  *Allowed domains*.
 - **See what isn't in git,** or keep what it makes. Push what the session needs before it starts, and
   have it push what you want to keep.
 

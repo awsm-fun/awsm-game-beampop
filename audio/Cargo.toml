@@ -1,0 +1,32 @@
+# Renders the sounds of the audio projects (media/live/audio/) in the page, with
+# the engine of the editor they are made in. See docs/sound.md.
+#
+# A crate of its own beside renderer/: AudioContext exists only on the page's
+# main thread, and the renderer lives in a worker.
+[package]
+name = "audio"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+awsm-audio-player = "2.7.1"
+awsm-audio-schema = "2.7.1"
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+
+[dependencies.web-sys]
+version = "0.3.107"
+features = ["AudioBuffer", "AudioBufferOptions", "AudioContext"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

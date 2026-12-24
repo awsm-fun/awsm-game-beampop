@@ -336,6 +336,8 @@ function main() {
   });
 
   const game = createGame({
+    baseUrl,
+    log: loadingLog,
     canvas,
     layer: gameLayer,
     bridge: () => app?.bridge ?? null,

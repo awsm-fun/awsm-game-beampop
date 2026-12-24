@@ -163,6 +163,7 @@ export function optionsScreen({ menus, options, host }) {
   const fullscreen = toggle('Fullscreen', null, host.fullscreen.isOn, () => host.fullscreen.toggle());
   const stats = toggle('Stats', 'frame rate and timings', host.stats.isOpen, (on) => host.stats.setOpen(on));
   host.fullscreen.onChange(() => fullscreen.show());
+  const sound = toggle('Sound', 'M turns it on and off', () => options.get('sound'), (on) => options.set('sound', on));
   const flag = (name, label, note) =>
     toggle(label, note, () => options.get(name), (on) => options.set(name, on)).row;
   const root = screen(
@@ -176,6 +177,9 @@ export function optionsScreen({ menus, options, host }) {
       h(
         'div',
         { class: 'option-list' },
+        sound.row,
+        slider(options, 'effects', 'Effects'),
+        slider(options, 'music', 'Music'),
         slider(options, 'sensitivity', 'Camera speed'),
         flag('invert', 'Invert camera', 'drag down to look up'),
         slider(options, 'shake', 'Camera shake'),
@@ -197,6 +201,7 @@ export function optionsScreen({ menus, options, host }) {
     first: () => root.querySelector('input'),
     onBack: () => menus.close('options'),
     onOpen: () => {
+      sound.show();
       fullscreen.show();
       stats.show();
     },
@@ -215,7 +220,7 @@ export function creditsScreen({ menus }) {
       { class: 'panel' },
       heading('CREDITS'),
       divider(),
-      h('p', {}, 'Made with ', link('https://github.com/awsm-fun/awsm-renderer', 'AWSM renderer'), ', drawn with WebGPU.'),
+      h('p', {}, 'Made with ', link('https://github.com/awsm-fun/awsm-renderer', 'AWSM renderer'), ', drawn with WebGPU. Sound made with the ', link('https://audio.awsm.fun', 'AWSM audio editor'), '.'),
       h('p', {}, 'A love letter to every game where you popped things from below.'),
       h(
         'p',

@@ -8,6 +8,7 @@
 // The runtime (dom/runtime/main.js) owns the canvas and the workers, and
 // calls createGame() once.
 
+import { Sound } from './audio/sound.js';
 import { KEY } from './runtime/bridge.js';
 import { queryGet, queryHas, storageGet, storageSet } from './runtime/kit/kit-web.js';
 import { h } from './ui/dom.js';
@@ -46,6 +47,7 @@ const RESULTS_DELAY_MS = { [PHASE.OVER]: 1100, [PHASE.WON]: 1500 };
 const IN_PLAY = [PHASE.READY, PHASE.PLAYING, PHASE.CLEARED];
 
 // `host` is what the runtime offers:
+//   baseUrl, log(line)                  the site's root; where to note things
 //   canvas, layer                       the picture, and where everything over it goes
 //   bridge()                            the way to the game, or null while there is none
 //   openGraphics(), dialogOpen()        the kit's Settings dialog
@@ -69,6 +71,16 @@ export function createGame(host) {
   let lastHud = { score: 0, combo: 1, wave: 1, waves: 5, hearts: 3, time: 0, overdrive: 0, boss: -1 };
 
   const action = (id, value = 0) => host.bridge()?.sendAction(id, value) ?? false;
+
+  // ── Sound ──
+
+  const sound = new Sound({ log: host.log });
+  const setSound = () => sound.setLevels({ effects: options.get('effects'), music: options.get('music'), on: options.get('sound') });
+  setSound();
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyM' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    options.set('sound', !options.get('sound'));
+  });
 
   // ── Screens ──
 
@@ -103,6 +115,15 @@ export function createGame(host) {
     onUsed: (what) => hud.used(what),
   });
   host.layer.append(screens);
+  // Every button and slider of every screen sounds alike.
+  const control = (event) => event.target.closest?.('button, input, a');
+  screens.addEventListener('click', (event) => {
+    if (control(event)) sound.ui(control(event).textContent.trim() === 'BACK' ? 'back' : 'select');
+  });
+  screens.addEventListener('focusin', (event) => event.target.matches(':focus-visible') && sound.ui('move'));
+  screens.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse' && control(event) && !control(event).contains(event.relatedTarget)) sound.ui('move');
+  });
 
   const title = titleScreen({
     menus,
@@ -184,7 +205,8 @@ export function createGame(host) {
     shake: () => action(ACTION.SHAKE, options.get('shake')),
     calm: () => document.body.classList.toggle('calm', options.get('calm')),
   };
-  options.onChange((name) => SETTINGS[name]());
+  const SOUND_OPTIONS = ['sound', 'effects', 'music'];
+  options.onChange((name) => (SOUND_OPTIONS.includes(name) ? setSound() : SETTINGS[name]()));
 
   const resized = () => {
     const width = Math.max(window.innerWidth, 1);
@@ -251,6 +273,7 @@ export function createGame(host) {
   // and on its values. `record` is reused: nothing here keeps it.
   function onEvent(record) {
     const v = (i) => record.f(4 + i);
+    sound.onEvent(record.u(0), v);
     switch (record.u(0)) {
       case EVENT.HUD:
         lastHud = {
@@ -343,6 +366,8 @@ export function createGame(host) {
       shown = true;
       document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
       if (phase === PHASE.TITLE) menus.open('title');
+      // Only now: the first picture comes before the first sound.
+      sound.load(host.baseUrl);
     },
     // One of the kit's dialogs came up (its advice can, in the middle of a run).
     dialogOpened: pause,

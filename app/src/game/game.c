@@ -5,6 +5,7 @@
 // game.h says which file has which part of them.
 
 #include "game/game.h"
+#include "game/fx.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -79,8 +80,7 @@ static void begin_wave(runtime_state *runtime, game_state *game, int number) {
     game->untouched = true;
     game->slow_left = 0.0f;
     enter(runtime, game, GAME_PHASE_READY);
-    runtime_play_fx(runtime, GAME_FX_WAVE_START, game->pole.position, VEC3_UP, 1.0f,
-                    (uint32_t)number);
+    fx_play(runtime, GAME_FX_WAVE_START, game->pole.position, VEC3_UP, 1.0f, (uint32_t)number);
 }
 
 static void start_run(runtime_state *runtime, game_state *game, int wave) {
@@ -99,14 +99,13 @@ static void clear_wave(runtime_state *runtime, game_state *game) {
     game->pole.shot = false;
     rules_slow_down(game, 0.25f, 0.35f);
     score_cleared(runtime, game);
-    runtime_play_fx(runtime, GAME_FX_WAVE_CLEAR, game->pole.position, VEC3_UP, 1.0f,
-                    (uint32_t)game->wave);
+    fx_play(runtime, GAME_FX_WAVE_CLEAR, game->pole.position, VEC3_UP, 1.0f, (uint32_t)game->wave);
     enter(runtime, game, GAME_PHASE_CLEARED);
 }
 
 static void end_run(runtime_state *runtime, game_state *game) {
     pole_reset(&game->pole);
-    runtime_play_fx(runtime, GAME_FX_GAME_OVER, game->pole.position, VEC3_UP, 1.0f, 0);
+    fx_play(runtime, GAME_FX_GAME_OVER, game->pole.position, VEC3_UP, 1.0f, 0);
     enter(runtime, game, GAME_PHASE_OVER);
     score_send_result(runtime, game);
 }
@@ -308,7 +307,7 @@ static void update_fireworks(runtime_state *runtime, game_state *game, float dt)
         random_between(game, -0.42f, 0.42f) * game->arena.z,
     };
     uint32_t kind = (uint32_t)(random_unit(game) * 4.0f); // any but the Core
-    runtime_play_fx(runtime, GAME_FX_POP, where, VEC3_ZERO, 0.88f, kind);
+    fx_play(runtime, GAME_FX_POP, where, VEC3_ZERO, 0.88f, kind);
 }
 
 static void update_world(runtime_state *runtime, game_state *game, float dt) {
@@ -388,6 +387,7 @@ void game_update(runtime_state *runtime, game_state *game, float dt) {
     game->fire_tap = false;
     camera_update(game, dt); // even while paused: you may look around
     score_update_hud(runtime, game, dt);
+    fx_update(runtime, game, dt);
 
     balls_publish(runtime, game);
     pole_publish(runtime, game);
