@@ -6,7 +6,8 @@ What Beampop looks like, for everyone who makes something for it. The pictures i
 - **In one sentence:** A glass box of neon in a huge, dark hall, with real mirrors bouncing in it.
 - **How it is seen:** From outside, a little above, orbiting. In a browser window or on a phone.
 - **What the eye sees first, in this order:**
-  1. **The carriage**: the brightest thing there is, white and cyan, pink when it fires.
+  1. **The carriage**: the brightest thing there is, white and cyan. Its arrows show where the next press sends it.
+     The pole is a thin, fragile line of light that reddens where a ball comes near.
   2. **The balls**: a clean outline all around, a ring on the floor that says where they will land.
   3. **The arena**: thin, saturated lines, dark in between. The edges nearest the camera step back.
 - **Light:** only from the things themselves. Black stays black. Glow is a hint around a line, never

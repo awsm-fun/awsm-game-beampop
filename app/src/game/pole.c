@@ -1,7 +1,8 @@
-// pole.c — moving the pole and firing its carriage.
+// pole.c — moving the pole and sending its carriage up and down.
 //
-// The carriage and the beam below it pop balls, above it the pole is bare and
-// gets hurt. Held, the trigger sends the carriage up; let go, it comes back.
+// The carriage pops balls. The pole, below it and above it, gets hurt. A press
+// sends the carriage to the other end at once, always, also when it is on its
+// way: then it turns around.
 
 #include "game/pole.h"
 #include "game/fx.h"
@@ -15,14 +16,10 @@ static constexpr float STICK_DEAD_ZONE = 0.12f;
 
 void pole_reset(game_pole *pole) {
     pole->velocity = VEC3_ZERO;
-    pole->state = POLE_READY;
+    pole->state = POLE_LOW;
     pole->carriage = CARRIAGE_LOW;
-    pole->rest = 0.0f;
-    pole->again = false;
     pole->overdrive = 0.0f;
     pole->hurt = 0.0f;
-    pole->shot = false;
-    pole->shot_hit = false;
 }
 
 // ── Input ──────────────────────────────────────────────────────────────────
@@ -54,7 +51,6 @@ pole_input pole_read_input(const runtime_state *runtime, const game_state *game)
     float s = sinf(game->camera.look_yaw);
     return (pole_input){
         .move = {x * c - y * s, 0.0f, -x * s - y * c},
-        .held = game->fire_held || runtime_key_held(runtime, BRIDGE_KEY_SPACE),
         .tap = game->fire_tap,
     };
 }
@@ -86,156 +82,66 @@ static void move_pole(game_state *game, vec3 move, float dt) {
 
 // ── The carriage ───────────────────────────────────────────────────────────
 
-static void play_top(runtime_state *runtime, const game_state *game) {
-    vec3 cap = {game->pole.position.x, CARRIAGE_HIGH + CARRIAGE_HEIGHT, game->pole.position.z};
-    fx_play(runtime, GAME_FX_TOP, cap, VEC3_UP, 1.0f, 0);
-}
-
-// Ends the shot under way. Returns true if it popped nothing.
-static bool end_shot(game_pole *pole) {
-    bool missed = pole->shot && !pole->shot_hit;
-    pole->shot = false;
-    return missed;
-}
-
-// How high the next climb may go. All the way only from the foot, rested; less
-// when it turns around on its way down; and after a miss just a hop. So every
-// press does something at once, but hammering away covers little.
-static float next_reach(const game_pole *pole) {
-    if (pole->state == POLE_READY) {
-        return pole->tired > 0.0f ? CARRIAGE_TIRED : CARRIAGE_HIGH;
-    }
-    return pole->shot && !pole->shot_hit ? CARRIAGE_TIRED : CARRIAGE_RELAUNCH;
-}
-
-// Returns true if this cuts short a shot that popped nothing.
-static bool launch(runtime_state *runtime, game_state *game) {
+static void send_carriage(runtime_state *runtime, game_state *game) {
     game_pole *pole = &game->pole;
-    pole->reach = next_reach(pole);
-    bool missed = end_shot(pole);
-    if (missed) {
-        pole->tired = MISS_REST_TIME;
-    }
-    pole->state = POLE_CLIMBING;
-    pole->again = false;
-    pole->hop = fminf(pole->carriage + CARRIAGE_HOP - CARRIAGE_LOW, pole->reach);
-    pole->shot = game->phase == GAME_PHASE_PLAYING;
-    pole->shot_hit = false;
-    game->shots += pole->shot;
-    fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
-    return missed;
+    bool up = pole->state == POLE_LOW || pole->state == POLE_FALLING;
+    pole->state = up ? POLE_RISING : POLE_FALLING;
+    game->moves += game->phase == GAME_PHASE_PLAYING;
+    vec3 middle = pole->position;
+    middle.y = pole->carriage + CARRIAGE_HEIGHT * 0.5f;
+    vec3 way = {0.0f, up ? 1.0f : -1.0f, 0.0f};
+    fx_play(runtime, GAME_FX_FIRE, middle, way, 1.0f, 0);
 }
 
-// A press acts in the step it arrives, wherever the carriage is. Only holding
-// on, which fires again by itself, has to wait. Returns true when a shot ended
-// that popped nothing.
-static bool move_carriage(runtime_state *runtime, game_state *game, pole_input input, float dt) {
+// It hits the cap or the foot.
+static void arrive(runtime_state *runtime, game_state *game, bool top) {
     game_pole *pole = &game->pole;
-    pole->tired = fmaxf(0.0f, pole->tired - dt);
-    bool missed = false;
-    bool falling = pole->state == POLE_RETURNING && pole->carriage < next_reach(pole);
-    if (input.tap && (pole->state == POLE_READY || falling)) {
-        missed = launch(runtime, game);
-    } else if (input.tap) {
-        pole->again = true; // still up there: as soon as it can
+    pole->state = top ? POLE_HIGH : POLE_LOW;
+    pole->carriage = top ? CARRIAGE_HIGH : CARRIAGE_LOW;
+    vec3 stop = pole->position;
+    stop.y = top ? CARRIAGE_HIGH + CARRIAGE_HEIGHT : CARRIAGE_LOW;
+    fx_play(runtime, GAME_FX_STOP, stop, (vec3){0.0f, top ? -1.0f : 1.0f, 0.0f}, 1.0f, 0);
+}
+
+static void move_carriage(runtime_state *runtime, game_state *game, float dt) {
+    game_pole *pole = &game->pole;
+    if (pole->state == POLE_RISING) {
+        pole->carriage += CARRIAGE_SPEED * dt;
+        if (pole->carriage >= CARRIAGE_HIGH) {
+            arrive(runtime, game, true);
+        }
+    } else if (pole->state == POLE_FALLING) {
+        pole->carriage -= CARRIAGE_SPEED * dt;
+        if (pole->carriage <= CARRIAGE_LOW) {
+            arrive(runtime, game, false);
+        }
     }
-    switch (pole->state) {
-    case POLE_READY:
-        pole->rest -= dt;
-        if (input.held && pole->rest <= 0.0f) {
-            (void)launch(runtime, game);
-        }
-        break;
-    case POLE_CLIMBING:
-        // Still held when it has rested: all the way up after all.
-        if (pole->reach <= CARRIAGE_TIRED && input.held && pole->tired <= 0.0f) {
-            pole->reach = CARRIAGE_HIGH;
-        }
-        pole->carriage = fminf(pole->carriage + CARRIAGE_UP_SPEED * dt, pole->reach);
-        if (pole->carriage >= CARRIAGE_TIRED && pole->reach <= CARRIAGE_TIRED && input.held) {
-            break; // it waits there
-        }
-        if (pole->carriage >= pole->reach) {
-            pole->carriage = pole->reach;
-            pole->state = POLE_TOP;
-            pole->rest = CARRIAGE_TOP_TIME;
-            if (pole->reach >= CARRIAGE_HIGH) {
-                play_top(runtime, game);
-            }
-        } else if (!input.held && pole->carriage >= pole->hop) {
-            pole->state = POLE_RETURNING;
-        }
-        break;
-    case POLE_TOP:
-        pole->rest -= dt;
-        if (pole->rest <= 0.0f || !input.held) {
-            pole->state = POLE_RETURNING;
-        }
-        break;
-    case POLE_RETURNING:
-        pole->carriage -= CARRIAGE_DOWN_SPEED * dt;
-        if (pole->again && pole->carriage < next_reach(pole)) {
-            missed = launch(runtime, game);
-        } else if (pole->carriage <= CARRIAGE_LOW) {
-            pole->carriage = CARRIAGE_LOW;
-            pole->state = POLE_READY;
-            missed = end_shot(pole);
-            // Aiming pays: holding on blindly leaves the pole bare for longer.
-            pole->tired = missed ? MISS_REST_TIME : 0.0f;
-            pole->rest = missed ? MISS_REST_TIME : FIRE_REST_TIME;
-        }
-        break;
-    }
-    return missed;
 }
 
 void pole_start_overdrive(runtime_state *runtime, game_state *game) {
     game_pole *pole = &game->pole;
     pole->overdrive = OVERDRIVE_TIME;
-    pole->shot = false; // whatever was under way is no miss any more
-    pole->again = false;
     fx_play(runtime, GAME_FX_OVERDRIVE, pole->position, VEC3_UP, 1.0f, 0);
 }
 
-static void hold_overdrive(runtime_state *runtime, game_state *game, float dt) {
-    game_pole *pole = &game->pole;
-    if (pole->state == POLE_READY) {
-        fx_play(runtime, GAME_FX_FIRE, pole->position, VEC3_UP, 1.0f, 0);
-    }
-    if (pole->carriage < CARRIAGE_HIGH) {
-        pole->state = POLE_CLIMBING;
-        pole->carriage += CARRIAGE_UP_SPEED * dt;
-        if (pole->carriage >= CARRIAGE_HIGH) {
-            pole->carriage = CARRIAGE_HIGH;
-            play_top(runtime, game);
-        }
-    } else {
-        pole->state = POLE_TOP;
-    }
-    pole->overdrive -= dt;
-    if (pole->overdrive <= 0.0f) {
-        pole->overdrive = 0.0f;
-        pole->state = POLE_RETURNING;
-    }
-}
-
-bool pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt) {
+void pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt) {
     game_pole *pole = &game->pole;
     pole->hurt = fmaxf(0.0f, pole->hurt - dt);
-    move_pole(game, input.move, dt);
     if (pole->overdrive > 0.0f) {
-        hold_overdrive(runtime, game, dt);
-        return false;
+        pole->overdrive -= dt;
+        if (pole->overdrive <= 0.0f) {
+            pole->overdrive = 0.0f;
+            pole->hurt = fmaxf(pole->hurt, OVERDRIVE_GRACE);
+        }
     }
-    return move_carriage(runtime, game, input, dt);
+    move_pole(game, input.move, dt);
+    if (input.tap) {
+        send_carriage(runtime, game);
+    }
+    move_carriage(runtime, game, dt);
 }
 
 // ── Touching ───────────────────────────────────────────────────────────────
-
-// Overdrive covers all of it, the bare part and the cap too.
-static bool is_all_beam(const game_pole *pole) {
-    return pole->overdrive > 0.0f && pole->state == POLE_TOP;
-}
 
 // A ball against an upright cylinder from `low` to `high`.
 static bool touches(const game_state *game, const game_ball *ball, float radius, float low,
@@ -246,17 +152,18 @@ static bool touches(const game_state *game, const game_ball *ball, float radius,
     return beside * beside + above * above < ball->radius * ball->radius;
 }
 
-bool pole_beam_touches(const game_state *game, const game_ball *ball) {
+bool pole_carriage_touches(const game_state *game, const game_ball *ball) {
     const game_pole *pole = &game->pole;
-    float edge = pole->carriage;
-    float beam_top = is_all_beam(pole) ? game->arena.y : edge;
-    return touches(game, ball, CARRIAGE_RADIUS, edge, edge + CARRIAGE_HEIGHT) ||
-           touches(game, ball, BEAM_RADIUS, 0.0f, beam_top);
+    float low = pole->carriage;
+    return touches(game, ball, CARRIAGE_RADIUS, low, low + CARRIAGE_HEIGHT) ||
+           (pole->overdrive > 0.0f && touches(game, ball, BEAM_RADIUS, 0.0f, game->arena.y));
 }
 
 bool pole_bare_touches(const game_state *game, const game_ball *ball) {
-    return !is_all_beam(&game->pole) &&
-           touches(game, ball, POLE_RADIUS, game->pole.carriage + CARRIAGE_HEIGHT, game->arena.y);
+    const game_pole *pole = &game->pole;
+    return pole->overdrive <= 0.0f &&
+           (touches(game, ball, POLE_RADIUS, 0.0f, pole->carriage) ||
+            touches(game, ball, POLE_RADIUS, pole->carriage + CARRIAGE_HEIGHT, game->arena.y));
 }
 
 // ── Publishing ─────────────────────────────────────────────────────────────

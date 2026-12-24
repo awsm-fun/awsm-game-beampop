@@ -180,11 +180,11 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
 
   // ── Touch buttons ──
 
-  const fireButton = h('button', { type: 'button', class: 'fire', 'aria-label': 'Fire', tabindex: '-1' });
+  const fireButton = h('button', { type: 'button', class: 'fire', 'aria-label': 'Flip', tabindex: '-1' });
   fireButton.innerHTML = `<svg viewBox="-6 -6 72 72" aria-hidden="true">
     <path d="${OCTAGON}" class="fire-fill"/>
     <g fill="none" stroke="url(#beam-line)"><path d="${OCTAGON}" stroke-width="9" opacity=".1"/><path d="${OCTAGON}" stroke-width="5" opacity=".2"/>
-    <path d="${OCTAGON}" stroke-width="1.6"/></g></svg><span>FIRE</span>`;
+    <path d="${OCTAGON}" stroke-width="1.6"/></g></svg><span>FLIP</span>`;
   const fires = new Set(); // who holds the trigger: the button, the pad
   const setFire = (who, down) => {
     const before = fires.size > 0;

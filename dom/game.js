@@ -304,7 +304,7 @@ export function createGame(host) {
           time: performance.now() / 1000,
         });
         break;
-      case EVENT.MISS:
+      case EVENT.COMBO_LOST:
         hud.comboLost(Math.round(v(0)));
         break;
       case EVENT.HURT:
@@ -324,7 +324,6 @@ export function createGame(host) {
           wave: Math.round(v(1)),
           combo: Math.round(v(2)),
           pops: Math.round(v(3)),
-          shots: v(4),
           hits: v(5),
           seconds: v(6),
           won: v(7) > 0.5,

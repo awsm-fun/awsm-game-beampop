@@ -69,15 +69,18 @@ test('the boss: five hits, then its end instead of a blast', () => {
   assert.deepEqual(names(), [...Array(5).fill('core_hit'), 'core_end']);
 });
 
-test('the beam hums while it is lit, and clicks in when it is back', () => {
+test('the carriage: up, clunk, down, click, and a hum on the way', () => {
   const { heard, send, names } = listen();
   send(EVENT.PHASE, 2, 1);
+  send(EVENT.FX, FX.FIRE, 0, 1, 0, 1);
   send(EVENT.MOTION, 2, 1, 0, 0);
-  assert.ok(heard.loops.beam_loop > 0);
-  send(EVENT.MOTION, 2, 3, 0, 0);
-  send(EVENT.MOTION, 0.5, 0, 0, 0);
-  assert.equal(heard.loops.beam_loop, 0);
-  assert.deepEqual(names(), ['beam_return', 'beam_ready']);
+  const under = heard.loops.beam_loop;
+  send(EVENT.FX, FX.STOP, 0, 1, 0, -1);
+  send(EVENT.MOTION, 4.7, 2, 0, 0);
+  assert.ok(heard.loops.beam_loop < under / 4);
+  send(EVENT.FX, FX.FIRE, 0, 1, 0, -1);
+  send(EVENT.FX, FX.STOP, 0, 1, 0, 1);
+  assert.deepEqual(names(), ['beam_rise', 'beam_top', 'beam_return', 'beam_ready']);
   send(EVENT.MOTION, 2, 1, 1, 0);
   send(EVENT.PHASE, 6, 1); // paused
   assert.equal(heard.loops.beam_loop, 0);

@@ -8,8 +8,8 @@ import { comboRate, layersFor, panOf, popName } from './mix.js';
 const CORE = 4;
 const LAST_SECONDS = 10;
 const [FOOT, TOP] = [0.5, 4.7]; // of the carriage's way, docs/design.md
-const READY = 0;
-const BACK = 3; // the carriage is coming down
+const RISING = 1; // the carriage's states
+const FALLING = 3;
 
 export class Sound {
   #engine;
@@ -21,7 +21,6 @@ export class Sound {
   #overdrive = false;
   #core = -1; // what is left of the boss, 0..1
   #ended = -1e9; // when it broke, ms
-  #carriage = READY; // its state, as last heard
   #speed = 0;
   #layers = '';
 
@@ -71,9 +70,6 @@ export class Sound {
       case EVENT.MOTION:
         this.#onMotion(value(0), value(1), value(2), panOf(value(3)));
         break;
-      case EVENT.MISS:
-        this.#engine.play('miss');
-        break;
       default:
         break;
     }
@@ -106,7 +102,6 @@ export class Sound {
 
   // Nothing moves any more: the steady sounds stop, but for the room.
   #still() {
-    this.#carriage = READY;
     this.#speed = 0;
     for (const name of ['beam_loop', 'overdrive_loop', 'motor_loop']) this.#engine.loop(name, { level: 0, glide: 0.2 });
   }
@@ -135,10 +130,10 @@ export class Sound {
         if (performance.now() - this.#ended > 250) play('blast', { pan: pan * 0.6 });
         break;
       case FX.FIRE:
-        play('beam_rise');
+        play(up > 0 ? 'beam_rise' : 'beam_return');
         break;
-      case FX.TOP:
-        play('beam_top');
+      case FX.STOP: // the direction points back: down from the cap, up from the foot
+        play(up < 0 ? 'beam_top' : 'beam_ready');
         break;
       case FX.HURT:
         play('hurt', { pan: pan * 0.5 });
@@ -167,19 +162,14 @@ export class Sound {
   }
 
   #onMotion(head, state, speed, pan) {
-    const before = this.#carriage;
-    this.#carriage = state;
-    if (state === BACK && before !== BACK && before !== READY) this.#engine.play('beam_return', { pan });
-    if (state === READY && before !== READY) this.#engine.play('beam_ready', { pan });
-
     const height = Math.min(Math.max((head - FOOT) / (TOP - FOOT), 0), 1);
-    const lit = state !== READY;
+    const under = state === RISING || state === FALLING;
     this.#engine.loop('beam_loop', {
-      level: lit ? 0.75 + 0.25 * height : 0,
+      level: under ? 1 : 0.14, // a hint of it is always there
       rate: 0.94 + 0.14 * height,
       tone: 900 * 12 ** height,
       pan,
-      glide: lit ? 0.05 : 0.12,
+      glide: under ? 0.03 : 0.12,
     });
     this.#engine.loop('overdrive_loop', { level: this.#overdrive ? 1 : 0, pan, glide: 0.15 });
     // A heavy motor: it needs a moment to get going, and to stop.

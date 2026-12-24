@@ -35,9 +35,9 @@ themselves in the editor.
 | Name | About | What it is |
 | --- | --- | --- |
 | `beam_rise` | 0.5 s | The carriage shoots up: an electric charge that climbs, a hard mechanical start |
-| `beam_loop` | steady | The lit beam: a dense, warm hum with a shimmer. Played while it is lit, brighter the higher it is |
+| `beam_loop` | steady | A dense, warm hum with a shimmer. Full while the carriage travels, a hint of it otherwise, brighter the higher it is |
 | `beam_top` | 0.5 s | The carriage hits the cap: a heavy, damped steel clunk |
-| `beam_return` | 0.5 s | It lets go and slides down: the charge falls, softer than the rise |
+| `beam_return` | 0.5 s | The carriage shoots down: the charge falls |
 | `beam_ready` | 0.12 s | It locks in at the foot: a small, precise click |
 | `pop_s` `pop_m` `pop_l` `pop_xl` | 0.35 to 1.3 s | A mirror ball bursts. The bigger, the lower, longer and heavier: from a bright glass "tink" with a snap to a deep glass bell breaking. The snap comes first: it has to feel good a thousand times |
 | `bounce_floor` | 0.2 s | A heavy glass ball on wet stone: soft, low, short |
@@ -46,11 +46,11 @@ themselves in the editor.
 | `spawn` | 0.7 s | A ball forms out of light: reversed, airy, ends on a soft point |
 | `blast` | 2.2 s | The nova: a crack, a deep falling boom, burning debris, a tail in the hall |
 | `volt` | 1.2 s | Overdrive starts: power that surges up a fifth and locks |
-| `overdrive_loop` | steady | On top of the beam while overdrive lasts: electric, alive, a bit dangerous |
+| `overdrive_loop` | steady | While overdrive lasts: electric, alive, a bit dangerous |
 | `overdrive_end` | 0.6 s | The power goes |
 | `heart` | 1.2 s | A soap bubble bursts, then a warm chime of three notes going up |
-| `hurt` | 0.9 s | The bare pole is hit: a low, wrong, buzzing metal hit. Nobody likes it, everybody knows it |
-| `miss` | 0.35 s | The combo is lost: a small, dull drop. Never annoying |
+| `hurt` | 0.9 s | The pole is hit: a low, wrong, buzzing metal hit. Nobody likes it, everybody knows it |
+| `miss` | 0.35 s | Not played: the combo is only lost by being hurt, which has its own sound |
 | `core_hit` | 1.4 s | The boss is hit: an anvil in a cathedral, with a plate that cracks |
 | `core_end` | 3.5 s | The boss breaks: it swells, tears, and goes off bigger than `blast` |
 | `wave_start` | 2.4 s | A wave of light runs through the hall: a deep whoosh outward, a low braam under it |

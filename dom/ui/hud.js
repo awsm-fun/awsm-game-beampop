@@ -46,7 +46,7 @@ export class Hud {
       { class: 'hud-hint', 'aria-hidden': 'true' },
       h('span', { class: 'hint-keys', 'data-use': 'move' }, key('W'), key('A'), key('S'), key('D'), h('em', {}, 'move pole')),
       h('span', { class: 'hint-keys', 'data-use': 'look' }, mouseIcon(), h('em', {}, 'orbit camera')),
-      h('span', { class: 'hint-keys', 'data-use': 'fire' }, key('SPACE', true), h('em', {}, 'fire')),
+      h('span', { class: 'hint-keys', 'data-use': 'fire' }, key('SPACE', true), h('em', {}, 'flip')),
     );
     this.#boss = h(
       'div',

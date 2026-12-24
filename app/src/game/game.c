@@ -69,9 +69,8 @@ static void go_to_title(runtime_state *runtime, game_state *game) {
 
 static void begin_wave(runtime_state *runtime, game_state *game, int number) {
     balls_fade(game, BALLS_ALL);
-    vec3 velocity = game->pole.velocity;
-    pole_reset(&game->pole);
-    game->pole.velocity = velocity;
+    game->pole.overdrive = 0.0f;
+    game->pole.hurt = 0.0f;
     game->wave = number;
     game->endless = number > CAMPAIGN_WAVES;
     wave_plan(&game->plan, number);
@@ -87,6 +86,7 @@ static void start_run(runtime_state *runtime, game_state *game, int wave) {
     if (game->phase == GAME_PHASE_TITLE) {
         camera_default_view(&game->camera, game->aspect);
     }
+    pole_reset(&game->pole);
     score_reset(game);
     game->hearts = HEARTS_MAX;
     game->kinds_seen = 0;
@@ -96,7 +96,6 @@ static void start_run(runtime_state *runtime, game_state *game, int wave) {
 static void clear_wave(runtime_state *runtime, game_state *game) {
     balls_fade(game, BALLS_ALL); // the harmless ones that are left
     game->pole.overdrive = fminf(game->pole.overdrive, 0.3f);
-    game->pole.shot = false;
     rules_slow_down(game, 0.25f, 0.35f);
     score_cleared(runtime, game);
     fx_play(runtime, GAME_FX_WAVE_CLEAR, game->pole.position, VEC3_UP, 1.0f, (uint32_t)game->wave);
@@ -104,7 +103,8 @@ static void clear_wave(runtime_state *runtime, game_state *game) {
 }
 
 static void end_run(runtime_state *runtime, game_state *game) {
-    pole_reset(&game->pole);
+    game->pole.overdrive = 0.0f;
+    game->pole.hurt = 0.0f;
     fx_play(runtime, GAME_FX_GAME_OVER, game->pole.position, VEC3_UP, 1.0f, 0);
     enter(runtime, game, GAME_PHASE_OVER);
     score_send_result(runtime, game);
@@ -238,8 +238,7 @@ void game_action(runtime_state *runtime, game_state *game, uint32_t action, floa
         }
         break;
     case GAME_ACTION_FIRE:
-        game->fire_held = value != 0.0f;
-        game->fire_tap = game->fire_tap || game->fire_held;
+        game->fire_tap = game->fire_tap || value != 0.0f;
         break;
     default:
         break;
@@ -271,10 +270,7 @@ static void update_ready(runtime_state *runtime, game_state *game, float dt) {
     }
 }
 
-static void update_playing(runtime_state *runtime, game_state *game, bool missed, float dt) {
-    if (missed) {
-        score_miss(runtime, game);
-    }
+static void update_playing(runtime_state *runtime, game_state *game, float dt) {
     game->wave_clock += dt;
     game->time_left -= dt;
     game->seconds_played += dt;
@@ -327,7 +323,7 @@ static void update_world(runtime_state *runtime, game_state *game, float dt, flo
             game->phase_time = fmaxf(game->phase_time, READY_TIME);
         }
     }
-    bool missed = pole_update(runtime, game, input, game->phase == GAME_PHASE_OVER ? dt : real_dt);
+    pole_update(runtime, game, input, game->phase == GAME_PHASE_OVER ? dt : real_dt);
 
     switch (game->phase) {
     case GAME_PHASE_TITLE:
@@ -337,7 +333,7 @@ static void update_world(runtime_state *runtime, game_state *game, float dt, flo
         update_ready(runtime, game, dt);
         break;
     case GAME_PHASE_PLAYING:
-        update_playing(runtime, game, missed, dt);
+        update_playing(runtime, game, dt);
         break;
     case GAME_PHASE_CLEARED:
         if (game->phase_time < CLEARED_TIME) {
@@ -347,6 +343,7 @@ static void update_world(runtime_state *runtime, game_state *game, float dt, flo
             enter(runtime, game, GAME_PHASE_WON);
             score_send_result(runtime, game);
         } else {
+            rules_give_heart(runtime, game);
             begin_wave(runtime, game, game->wave + 1);
         }
         break;
@@ -385,7 +382,7 @@ void game_update(runtime_state *runtime, game_state *game, float dt) {
         update_world(runtime, game, world_dt, dt);
         publish_stage(runtime, game, dt);
     }
-    // The press that chose "go on" in the menu is not a shot either.
+    // The press that chose "go on" in the menu doesn't move the carriage.
     game->fire_tap = false;
     camera_update(game, dt); // even while paused: you may look around
     score_update_hud(runtime, game, dt);

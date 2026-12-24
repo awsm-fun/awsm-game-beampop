@@ -58,7 +58,7 @@ mod fx {
     pub const POP: u32 = 2;
     pub const BLAST: u32 = 3;
     pub const FIRE: u32 = 4;
-    pub const TOP: u32 = 5;
+    pub const STOP: u32 = 5;
     pub const HURT: u32 = 6;
     pub const WAVE_START: u32 = 7;
     pub const WAVE_CLEAR: u32 = 8;
@@ -543,10 +543,10 @@ impl Stage {
                     life: 1.1,
                 });
             }
-            fx::FIRE => self.ripple(at, Vec3::Y, 0.42, 5.0, 0.55),
-            fx::TOP => self.sparks.burst(&Burst {
+            fx::FIRE => self.ripple(self.pole_at, Vec3::Y, 0.42, 5.0, 0.55),
+            fx::STOP => self.sparks.burst(&Burst {
                 at,
-                along: Vec3::NEG_Y * 1.5,
+                along: along * 1.5,
                 count: 10,
                 speed: 3.0,
                 size: 0.035,
@@ -782,7 +782,11 @@ impl Stage {
             });
         self.pole_at = at;
         let (head, state, hurt) = (params.x, params.y, params.z);
-        let lit = if state > 0.25 { 1.0 } else { 0.0 };
+        // Always lit, and at its brightest in overdrive.
+        let over = slots
+            .placement(SLOT_STAGE)
+            .map_or(0.0, |stage| stage.params.y);
+        let lit = if over > 0.0 { 1.0 } else { 0.6 } * self.power;
         self.glow += (lit - self.glow) * quick;
         self.world.pole(at, hurt, head, state, self.glow);
         place(
@@ -804,7 +808,7 @@ impl Stage {
             self.beam,
             Vec3::Y * 0.2,
             Quat::IDENTITY,
-            Vec3::new(0.95, (head - 0.2).max(0.05), 0.95),
+            Vec3::new(0.95, self.half.y - 0.2, 0.95),
         );
     }
 

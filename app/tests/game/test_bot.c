@@ -32,8 +32,6 @@ typedef struct bot {
     game_ball view[GAME_BALL_COUNT];         // what it goes by
     uint32_t dice;
     float aim[GAME_BALL_COUNT]; // how far off it judges each ball
-    int release;                // the step in which it lets go of the trigger
-    bool holding;
 } bot;
 
 static bot player;
@@ -80,32 +78,66 @@ static float gap_to(vec3 at, vec3 pole, float radius) {
     return sqrtf(dx * dx + dz * dz) - radius;
 }
 
-// How good it is to move this way for a moment.
-static float judge(const game_ball *balls, int target, float x, float z) {
+// What it can do: go one way, and send the carriage now, a little later, or not.
+enum { SAMPLES = 22, PRESSES = 5 };
+static constexpr float SAMPLE = 1.0f / 30.0f;
+static const float PRESS_AT[PRESSES] = {99.0f, 0.0f, 0.1f, 0.2f, 0.32f};
+
+static vec3 course[GAME_BALL_COUNT][SAMPLES];
+
+static void foresee_all(const game_ball *balls) {
+    for (int i = 0; i < GAME_BALL_COUNT; ++i) {
+        for (int k = 0; k < SAMPLES && visible(&balls[i]); ++k) {
+            course[i][k] = foresee(&balls[i], SAMPLE * (float)(k + 1));
+        }
+    }
+}
+
+static bool on_carriage(vec3 ball, float radius, float gap, float carriage) {
+    float beside = fmaxf(0.0f, gap - 0.6f);
+    float above = ball.y - clampf(ball.y, carriage, carriage + CARRIAGE_HEIGHT);
+    return sqrtf(beside * beside + above * above) < radius;
+}
+
+// Plays it through for a moment: how well does it end?
+static float judge(const game_ball *balls, int target, float x, float z, float press) {
     const game_pole *pole = &h.game->pole;
-    bool safe = pole->overdrive > 0.6f || pole->hurt > 0.6f;
-    float score = 0.0f;
-    for (int k = 1; k <= 7; ++k) {
-        float ahead = 0.1f * (float)k;
+    bool up = pole->state == POLE_RISING || pole->state == POLE_HIGH;
+    float carriage = pole->carriage;
+    uint32_t done = 0;
+    float score = press < 1.0f ? -0.15f : 0.0f;
+    for (int k = 0; k < SAMPLES; ++k) {
+        float ahead = SAMPLE * (float)(k + 1);
+        if (press < ahead && press >= ahead - SAMPLE) {
+            up = !up;
+        }
+        carriage = clampf(carriage + (up ? 1.0f : -1.0f) * CARRIAGE_SPEED * SAMPLE, CARRIAGE_LOW,
+                          CARRIAGE_HIGH);
         vec3 at = {clampf(pole->position.x + x * POLE_SPEED * ahead, -7.3f, 7.3f), 0.0f,
                    clampf(pole->position.z + z * POLE_SPEED * ahead, -4.3f, 4.3f)};
+        bool over = pole->overdrive > ahead;
+        bool safe = over || pole->hurt > ahead;
         for (int i = 0; i < GAME_BALL_COUNT; ++i) {
-            if (!visible(&balls[i])) {
+            if (!visible(&balls[i]) || ((done >> i) & 1u) != 0) {
                 continue;
             }
-            vec3 there = foresee(&balls[i], ahead);
-            float gap = gap_to(there, at, balls[i].radius) + player.aim[i];
-            // The carriage takes what comes in low.
-            bool low = there.y - balls[i].radius < 1.2f + player.aim[i];
-            if (dangerous(&balls[i]) && !safe) {
-                float room = i == target ? 0.45f : 0.9f;
-                float weight = (1.4f - ahead) * (low ? 0.25f : 1.0f);
-                score -= gap < room ? weight * (6.0f + 12.0f * (room - gap)) : 0.0f;
-                score -= weight * 0.6f / (0.4f + fmaxf(gap, 0.0f));
+            float radius = balls[i].radius;
+            float gap = gap_to(course[i][k], at, 0.0f) + player.aim[i];
+            bool armoured = balls[i].kind == BALL_CORE && balls[i].armour > ahead;
+            if (!armoured && (on_carriage(course[i][k], radius, gap, carriage) ||
+                              (over && gap < radius + 0.4f))) {
+                done |= 1u << i;
+                score += (i == target ? 5.0f : 4.0f) * (1.3f - ahead);
+            } else if (dangerous(&balls[i]) && !safe && !armoured) {
+                if (gap < radius + 0.2f) {
+                    done |= 1u << i;
+                    score -= 45.0f * (1.4f - ahead);
+                } else {
+                    score -= 0.2f / (0.15f + gap - radius);
+                }
             }
-            if (i == target) {
-                float wish = safe || low ? 0.0f : 0.7f;
-                score -= 1.1f * fabsf(gap - wish);
+            if (i == target && k == SAMPLES - 1) {
+                score -= 0.5f * fabsf(gap - radius - 0.6f);
             }
         }
     }
@@ -133,31 +165,6 @@ static int choose_target(const game_ball *balls) {
     return best;
 }
 
-// How high the carriage has to go for a ball that is about to touch the pole;
-// 0 if none is.
-static float wanted_height(const game_ball *balls) {
-    const game_pole *pole = &h.game->pole;
-    float highest = 0.0f;
-    for (int i = 0; i < GAME_BALL_COUNT; ++i) {
-        const game_ball *ball = &balls[i];
-        if (!visible(ball)) {
-            continue;
-        }
-        for (float ahead = 0.08f; ahead < 0.3f; ahead += 0.07f) {
-            vec3 at = {pole->position.x + pole->velocity.x * ahead * 0.7f, 0.0f,
-                       pole->position.z + pole->velocity.z * ahead * 0.7f};
-            vec3 there = foresee(ball, ahead);
-            float top = CARRIAGE_LOW + CARRIAGE_UP_SPEED * ahead + CARRIAGE_HEIGHT;
-            float gap = gap_to(there, at, ball->radius) + player.aim[i];
-            bool rolls_in = there.y - ball->radius < CARRIAGE_LOW + CARRIAGE_HEIGHT - 0.4f;
-            if (gap < BEAM_RADIUS && !rolls_in && there.y < top + 0.3f * ball->radius) {
-                highest = fmaxf(highest, there.y);
-            }
-        }
-    }
-    return highest;
-}
-
 // What it notices: the nearest few balls, as they were a moment ago.
 static void look(int step) {
     const game_ball *then = player.seen[(step - player.can.reaction) % MEMORY];
@@ -179,48 +186,40 @@ static void look(int step) {
     }
 }
 
-static void trigger(bool down) {
-    if (player.holding != down) {
-        harness_key(&h, BRIDGE_KEY_SPACE, down);
-        player.holding = down;
-    }
-}
-
 static void bot_step(int step) {
     if (step % (APP_STEP_HZ / 2) == 0) {
         for (int i = 0; i < GAME_BALL_COUNT; ++i) {
             player.aim[i] = player.can.misjudge * roll();
         }
     }
-    if (step >= player.release) {
-        trigger(false);
-    }
     if (step >= player.can.reaction && step % player.can.think_every == 0) {
         look(step);
         const game_ball *balls = player.view;
         int target = choose_target(balls);
+        foresee_all(balls);
         float best = -1e9f;
         float move_x = 0.0f;
         float move_y = 0.0f;
+        bool press = false;
         float c = cosf(h.game->camera.look_yaw);
         float s = sinf(h.game->camera.look_yaw);
-        for (int i = 0; i < 9; ++i) {
+        for (int i = 0; i < 9 * PRESSES; ++i) {
             // The keys: eight ways on screen, or none.
-            float x = i < 8 ? cosf((float)i * 0.7853982f) : 0.0f;
-            float y = i < 8 ? sinf((float)i * 0.7853982f) : 0.0f;
-            float score = judge(balls, target, x * c - y * s, -x * s - y * c);
+            int way = i / PRESSES;
+            float x = way < 8 ? cosf((float)way * 0.7853982f) : 0.0f;
+            float y = way < 8 ? sinf((float)way * 0.7853982f) : 0.0f;
+            float at = PRESS_AT[i % PRESSES];
+            float score = judge(balls, target, x * c - y * s, -x * s - y * c, at);
             if (score > best) {
                 best = score;
                 move_x = x;
                 move_y = y;
+                press = at <= 0.0f;
             }
         }
         harness_stick(&h, move_x, move_y);
-        float height = wanted_height(balls);
-        if (h.game->pole.state == POLE_READY && height > 0.0f) {
-            trigger(true);
-            float seconds = 0.05f + (height + 0.5f - CARRIAGE_LOW) / CARRIAGE_UP_SPEED;
-            player.release = step + (int)(seconds * (float)APP_STEP_HZ);
+        if (press) {
+            harness_tap(&h, BRIDGE_KEY_SPACE);
         }
     }
     for (int i = 0; i < GAME_BALL_COUNT; ++i) {
@@ -239,10 +238,8 @@ typedef struct outcome {
 typedef enum style {
     PLAYS,
     PLAYS_CASUALLY,
-    HOLDS,        // stands in the middle with the trigger held
-    HOLDS_CORNER, // the same in a corner
-    MASHES,       // stands in the middle and hammers the trigger
-    WAITS,        // stands there and lets them roll in
+    MASHES, // stands in the middle and hammers the trigger
+    WAITS,  // stands there and lets them roll in
 } style;
 
 // Plays from the start of `wave` until `last` is done or the hearts are gone.
@@ -253,12 +250,6 @@ static outcome play(int wave, int last, uint32_t seed, style how) {
     player.dice = seed * 2654435761u + 1u;
     player.can = how == PLAYS ? GOOD : CASUAL;
     harness_action(&h, GAME_ACTION_START, (float)wave);
-    if (how == HOLDS || how == HOLDS_CORNER) {
-        harness_action(&h, GAME_ACTION_FIRE, 1.0f);
-    }
-    if (how == HOLDS_CORNER) {
-        harness_stick(&h, 0.2f, 1.0f);
-    }
     harness_step(&h);
     int step = 0;
     while (h.game->phase != GAME_PHASE_OVER && h.game->phase != GAME_PHASE_WON &&
@@ -308,9 +299,8 @@ static void print_table(int runs) {
     }
     print_row("good, all", runs, 1, CAMPAIGN_WAVES, PLAYS);
     print_row("casual, all", runs, 1, CAMPAIGN_WAVES, PLAYS_CASUALLY);
+    print_row("mashes, all", runs, 1, CAMPAIGN_WAVES, MASHES);
     for (int wave = 1; wave <= CAMPAIGN_WAVES; ++wave) {
-        print_row("holds", runs, wave, wave, HOLDS);
-        print_row("in a corner", runs, wave, wave, HOLDS_CORNER);
         print_row("mashes", runs, wave, wave, MASHES);
         print_row("waits", runs, wave, wave, WAITS);
     }
@@ -333,7 +323,7 @@ int main(int argc, char **argv) {
     CHECK(wins(3, 6, PLAYS) >= 3);
     CHECK(wins(5, 6, PLAYS) >= 2);
     // It takes more than to stand there.
-    CHECK(wins(4, 8, HOLDS) <= 3);
+    CHECK(wins(5, 8, MASHES) <= 4);
     CHECK(wins(4, 8, WAITS) <= 3);
     return check_report();
 }

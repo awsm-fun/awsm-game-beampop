@@ -211,7 +211,7 @@ void ball_split(game_state *game, vec3 where, float from_radius, ball_size size)
             return;
         }
         game_ball *ball = &game->balls[slot];
-        // Not out of the beam's reach.
+        // Not out of the carriage's reach.
         float rise = clampf(CARRIAGE_HIGH + 0.3f - spot.y, 0.0f, SPLIT_RISE);
         ball->velocity.y = sqrtf(2.0f * GRAVITY * rise);
         ball->formed = 1.0f;

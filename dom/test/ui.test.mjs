@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { countTowards, formatAccuracy, formatScore, formatTime } = await import('../ui/format.js');
+const { countTowards, formatScore, formatTime } = await import('../ui/format.js');
 const { CHAIN_GAP, PopChain } = await import('../ui/chain.js');
 const { BestScore, Options, defaultOptions } = await import('../ui/options.js');
 const { LoadingProgress } = await import('../ui/progress.js');
@@ -33,12 +33,6 @@ test('times are mm:ss, and a started second still counts', () => {
   assert.equal(formatTime(0), '00:00');
   assert.equal(formatTime(-3), '00:00');
   assert.equal(formatTime(3600), '60:00');
-});
-
-test('accuracy without a shot is not 0%', () => {
-  assert.equal(formatAccuracy(0, 0), '–');
-  assert.equal(formatAccuracy(5, 6), '83%');
-  assert.equal(formatAccuracy(9, 6), '100%');
 });
 
 test('the score runs up, arrives, and drops at once for a new run', () => {

@@ -4,7 +4,7 @@
 
 import { OPTION_RANGES } from './options.js';
 import { divider, h, hexButton, iconButton, setText } from './dom.js';
-import { easeOut, formatAccuracy, formatScore, formatTime } from './format.js';
+import { easeOut, formatScore, formatTime } from './format.js';
 
 const screen = (name, label, ...children) =>
   h('section', { class: `screen ${name}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, ...children);
@@ -15,15 +15,16 @@ const heading = (text, props = {}) => h('h2', { ...props, class: `heading ${prop
 
 const TIP_MS = 5200;
 const TIPS = [
-  'Hold to send the cylinder up. It pops what it touches.',
-  'The bare pole above it is your weak spot.',
-  'Go up early for high balls, late for low ones.',
+  'SPACE sends the cylinder to the other end. Always, at once.',
+  'Only the cylinder pops. The rest of the pole is your weak spot.',
+  'It pops what is in its way, up and down.',
+  'The pole turns red where a ball comes close.',
   'Orange explodes. Let it take friends along.',
-  'Green fills the whole pole with beam.',
-  'Every pop builds your combo. A miss ends it.',
+  'Green turns the whole pole into a weapon.',
+  'Every pop builds your combo. Being hit ends it.',
 ];
-const TIP_KEYS = 'W A S D moves the pole. Hold SPACE to fire.';
-const TIP_TOUCH = 'Left thumb moves the pole. Hold FIRE to go up.';
+const TIP_KEYS = 'W A S D moves the pole. SPACE flips the cylinder.';
+const TIP_TOUCH = 'Left thumb moves the pole. FLIP sends the cylinder.';
 
 // The logo's own life: a light that runs along the letters, and a beam that
 // pulses. Both are the same picture, masked (title.css).
@@ -268,7 +269,7 @@ export function resultsScreen({ menus, onAgain, onContinue, onTitle }) {
     h(
       'div',
       { class: 'stat-row' },
-      cell('accuracy', 'ACCURACY'),
+      cell('hits', 'HITS TAKEN'),
       cell('combo', 'BEST COMBO'),
       cell('pops', 'POPS'),
       cell('time', 'TIME'),
@@ -281,7 +282,7 @@ export function resultsScreen({ menus, onAgain, onContinue, onTitle }) {
   let since = 0;
   const show = (part) => {
     setText(score, formatScore(result.score * part));
-    setText(cells.accuracy, formatAccuracy(result.hits * part, result.shots));
+    setText(cells.hits, String(Math.round(result.hits * part)));
     setText(cells.combo, `x${Math.max(1, Math.round(result.combo * part))}`);
     setText(cells.pops, String(Math.round(result.pops * part)));
     setText(cells.time, formatTime(result.seconds * part));

@@ -65,10 +65,9 @@ if (c.a > 2.5) {
     col += vec3<f32>(0.25, 0.75, 0.9) * print * 0.6;
 }
 col += mix(bp_accent(m), vec3<f32>(0.4, 0.7, 1.1), 0.5) * bp_pow(1.0 - ndv, 2.5) * mix(0.7, 0.14, step(0.5, c.a)) + vec3<f32>(0.010, 0.012, 0.03);
-// The beam lights the parts next to it.
-let near_beam = exp(-abs(p.y - beam.x) * 2.2) + step(p.y, beam.x) * 0.35;
-let hot = mix(bp_hot(m), vec3<f32>(0.1, 1.0, 0.25), over * 0.75);
-col += hot * beam.z * near_beam * on_pole * 0.16 * (1.0 - ndv * 0.6);
+// The pole's light on the parts next to it.
+let hot = bp_pole_color(m);
+col += hot * beam.z * on_pole * 0.08 * (1.0 - ndv * 0.6);
 
 // A lit band is soft at both sides, so it never shows steps.
 let band = clamp(px * 22.0, 0.05, 0.5);
@@ -80,7 +79,8 @@ if (c.b > 2.5) {
     glow = bp_ring(q, 0.39, 0.022, px) * 1.3 + bp_ring(q, 0.27, 0.020, px) * bp_dash(turn * 3.0 + time * 0.25, 0.75, px * 4.0) * 1.2 + bp_ring(q, 0.15, 0.030, px) * 1.3;
 }
 if (c.b > 0.5 && c.b < 1.5) {
-    // The carriage's screen, on three sides: arrows for where it is going.
+    // The carriage's screen, on three sides: arrows for where the next press
+    // sends it, or where it is going.
     // This is what the player drives, so it is the brightest thing there is.
     let u = (fract(uv.x * 3.0 + 0.75) - 0.5) * 2.0;    // -1..1 across a side
     let y = uv.y;                                        // 0..1 up the carriage
@@ -90,12 +90,14 @@ if (c.b > 0.5 && c.b < 1.5) {
     let pane = wide * tall;
     let inner = (1.0 - smoothstep(0.80 - soft, 0.80 + soft, abs(u))) * smoothstep(0.14 - soft, 0.14 + soft, y) * (1.0 - smoothstep(0.86 - soft, 0.86 + soft, y));
     let state = beam.y;
-    let way = select(1.0, -1.0, state > 2.5);            // up: ready or climbing
-    let speed = select(0.7, 3.2, state > 0.5);
+    let way = select(1.0, -1.0, state > 1.5);            // up: at the foot, or rising
+    let moving = select(0.0, 1.0, (state > 0.5 && state < 1.5) || state > 2.5);
+    let speed = mix(0.9, 3.2, moving);
     let k = (y - 0.5) * way * 3.3 + abs(u) * 1.15 - time * speed;
     let arrow = bp_dash(k, 0.42, soft * 6.0) * (1.0 - smoothstep(0.60 - soft, 0.60 + soft, abs(u))) * smoothstep(0.18, 0.24, y) * (1.0 - smoothstep(0.76, 0.82, y));
     var ink = vec3<f32>(0.10, 0.80, 1.0);
-    if (state > 0.5) { ink = mix(hot, vec3<f32>(1.0), 0.25); }
+    ink = mix(ink, vec3<f32>(0.75, 1.0, 1.1), moving * 0.6);
+    ink = mix(ink, vec3<f32>(0.15, 1.0, 0.3), smoothstep(0.0, 0.08, over) * 0.8);
     col = mix(col, ink * 0.26, pane);
     col += ink * (arrow * 1.6 + (pane - inner) * 0.9) + vec3<f32>(0.9) * arrow;
 }

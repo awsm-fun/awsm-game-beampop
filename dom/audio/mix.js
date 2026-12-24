@@ -23,8 +23,8 @@ export const BUS = {
 export const EFFECTS = {
   beam_rise: { db: -11, pitch: 35, vary: 1, gap: 60, most: 2 },
   beam_top: { db: -9, pitch: 35, vary: 1.5, gap: 80, most: 2 },
-  beam_return: { db: -15, pitch: 35, vary: 1, gap: 60, most: 1 },
-  beam_ready: { db: -14, pitch: 35, vary: 1, gap: 60, most: 2 },
+  beam_return: { db: -11, pitch: 35, vary: 1, gap: 60, most: 1 },
+  beam_ready: { db: -10, pitch: 35, vary: 1, gap: 60, most: 2 },
   pop_s: { db: -7, pitch: 10, vary: 1, gap: 15, most: 6 },
   pop_m: { db: -5, pitch: 10, vary: 1, gap: 15, most: 5 },
   pop_l: { db: -3, pitch: 10, vary: 1, gap: 15, most: 4 },
@@ -38,7 +38,6 @@ export const EFFECTS = {
   overdrive_end: { db: -10, pitch: 0, vary: 0, gap: 200, most: 1 },
   heart: { db: -8, pitch: 0, vary: 0, gap: 200, most: 1 },
   hurt: { db: -2, pitch: 70, vary: 0, gap: 200, most: 1 },
-  miss: { db: -8, pitch: 0, vary: 0, gap: 200, most: 1 },
   core_hit: { db: 0, pitch: 70, vary: 0, gap: 100, most: 2 },
   // `from`: skip this much of its beginning (s). Its explosion comes after a
   // swell of 0.6 s, but the boss is gone at once.

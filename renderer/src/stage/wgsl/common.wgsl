@@ -172,6 +172,11 @@ fn bp_frame(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, tmax: f32, blur: f32)
     return (col + vec3<f32>(0.35, 0.45, 1.2) * (top.x + up.x)) * bp_power(m);
 }
 
+// The pole's colour: green for as long as overdrive lasts.
+fn bp_pole_color(m: MaterialData) -> vec3<f32> {
+    return mix(bp_hot(m), vec3<f32>(0.1, 1.0, 0.25), bp_overdrive(m) * 0.75);
+}
+
 // The carriage in a mirror: a short, bright bar.
 fn bp_carriage_light(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, tmax: f32, blur: f32) -> vec3<f32> {
     let foot = bp_pole(m);
@@ -179,16 +184,13 @@ fn bp_carriage_light(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, tmax: f32, b
     let bar = bp_edge(ro.xz, rd.xz, foot.xz, ro.y, rd.y, head + 0.25, head + 1.0, tmax, blur + 0.03);
     return vec3<f32>(0.25, 0.85, 1.1) * bar.x * 3.0;
 }
-// The lit beam and the bare rod, as a vertical line of light.
+// The pole, as a vertical line of light, and the carriage on it.
 fn bp_pole_light(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, tmax: f32, blur: f32) -> vec3<f32> {
     let foot = bp_pole(m);
     let beam = bp_beam(m);
-    let h = bp_half(m).y;
-    let lit = bp_edge(ro.xz, rd.xz, foot.xz, ro.y, rd.y, 0.2, max(beam.x, 0.25), tmax, blur + 0.02);
-    let rod = bp_edge(ro.xz, rd.xz, foot.xz, ro.y, rd.y, beam.x, h, tmax, blur);
-    let hot = mix(bp_hot(m), vec3<f32>(0.1, 1.0, 0.25), bp_overdrive(m) * 0.75);
-    return (hot * (lit.x * 4.0 + lit.y * 0.16) + vec3<f32>(1.0) * lit.x) * beam.z
-        + bp_accent(m) * rod.x * 0.7
+    let line = bp_edge(ro.xz, rd.xz, foot.xz, ro.y, rd.y, 0.2, bp_half(m).y, tmax, blur + 0.01);
+    let hot = bp_pole_color(m);
+    return (hot * (line.x * 3.0 + line.y * 0.12) + vec3<f32>(0.6) * line.x) * beam.z
         + bp_carriage_light(m, ro, rd, tmax, blur);
 }
 

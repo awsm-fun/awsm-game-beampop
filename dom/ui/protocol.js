@@ -6,7 +6,7 @@ export const EVENT = {
   HUD: 1,
   PHASE: 2,
   POP: 3,
-  MISS: 4,
+  COMBO_LOST: 4,
   HURT: 5,
   HEAL: 6,
   OVERDRIVE: 7,
@@ -23,7 +23,7 @@ export const FX = {
   POP: 2,
   BLAST: 3,
   FIRE: 4,
-  TOP: 5,
+  STOP: 5,
   HURT: 6,
   WAVE_START: 7,
   WAVE_CLEAR: 8,
@@ -54,7 +54,7 @@ export const ACTION = {
 
 // The kinds of ball, by id: the CSS name, and what a player needs to know.
 export const KINDS = [
-  { id: 'chrome', name: 'CHROME', text: 'Splits in two. Keep it off the bare pole.' },
+  { id: 'chrome', name: 'CHROME', text: 'Splits in two. Keep it off your pole.' },
   { id: 'nova', name: 'NOVA', text: 'Explodes. Pop it near others.' },
   { id: 'volt', name: 'VOLT', text: 'Harmless. Pop it for overdrive.' },
   { id: 'heart', name: 'HEART', text: 'Harmless. Pop it to heal.' },

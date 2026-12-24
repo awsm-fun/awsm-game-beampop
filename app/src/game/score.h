@@ -14,7 +14,7 @@ void score_reset(game_state *game);
 void score_pop(runtime_state *runtime, game_state *game, const game_ball *ball, bool last_hit);
 
 // Back to 1. Tells the page if a combo was lost.
-void score_miss(runtime_state *runtime, game_state *game);
+void score_lose_combo(runtime_state *runtime, game_state *game);
 
 // The bonus for a finished wave, and the CLEARED event.
 void score_cleared(runtime_state *runtime, game_state *game);

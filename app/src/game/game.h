@@ -6,7 +6,7 @@
 // renderer share with this file.
 //
 //   game.c      the hooks the runtime calls, and the phases of a run
-//   rules.c     what happens when beam, pole, balls and blasts meet
+//   rules.c     what happens when carriage, pole, balls and blasts meet
 //   balls.c     how balls form, bounce, collide and split
 //   pole.c      moving the pole, firing the carriage
 //   waves.c     which balls join when
@@ -57,7 +57,7 @@ enum {
     GAME_EVENT_HUD = 1,
     GAME_EVENT_PHASE = 2,
     GAME_EVENT_POP = 3,
-    GAME_EVENT_MISS = 4,
+    GAME_EVENT_COMBO_LOST = 4,
     GAME_EVENT_HURT = 5,
     GAME_EVENT_HEAL = 6,
     GAME_EVENT_OVERDRIVE = 7,
@@ -74,7 +74,7 @@ enum {
     GAME_FX_POP = 2,
     GAME_FX_BLAST = 3,
     GAME_FX_FIRE = 4,
-    GAME_FX_TOP = 5,
+    GAME_FX_STOP = 5,
     GAME_FX_HURT = 6,
     GAME_FX_WAVE_START = 7,
     GAME_FX_WAVE_CLEAR = 8,
@@ -127,10 +127,10 @@ typedef enum ball_size {
 } ball_size;
 
 typedef enum pole_state {
-    POLE_READY = 0,
-    POLE_CLIMBING = 1,
-    POLE_TOP = 2, // also for as long as overdrive lasts
-    POLE_RETURNING = 3,
+    POLE_LOW = 0, // the carriage rests at the foot
+    POLE_RISING = 1,
+    POLE_HIGH = 2, // it rests at the top
+    POLE_FALLING = 3,
 } pole_state;
 
 // ── Tuning. Metres and seconds. ────────────────────────────────────────────
@@ -142,7 +142,7 @@ static constexpr int COMBO_MAX = 9;
 static constexpr int CAMPAIGN_WAVES = 5;
 
 static constexpr float READY_TIME = 1.8f;
-static constexpr float READY_LEAST = 0.7f; // from then on, firing starts the wave
+static constexpr float READY_LEAST = 0.7f; // from then on, a press starts the wave
 static constexpr float CLEARED_TIME = 2.6f;
 static constexpr float EXTRA_TIME = 30.0f; // after the time ran out
 
@@ -159,27 +159,21 @@ static constexpr int HEART_BONUS = 2500;
 static constexpr int CORE_HITS = 6;
 static constexpr float CORE_ARMOUR_TIME = 0.8f; // between two hits
 
-static constexpr float POLE_RADIUS = 0.2f;
-static constexpr float BEAM_RADIUS = 0.42f;
-static constexpr float POLE_MARGIN = 0.7f; // its foot stays this far from the walls
+// For hits, and in the player's favour: the pole a little thinner than it
+// looks, the carriage a little wider.
+static constexpr float POLE_RADIUS = 0.15f;
+static constexpr float CARRIAGE_RADIUS = 0.65f;
+static constexpr float BEAM_RADIUS = 0.42f; // the whole pole in overdrive
+static constexpr float POLE_MARGIN = 0.7f;  // its foot stays this far from the walls
 static constexpr float POLE_SPEED = 8.5f;
 static constexpr float POLE_ACCEL_TIME = 0.045f; // hardly there: a key is a move
-static constexpr float CARRIAGE_RADIUS = 0.6f;
 static constexpr float CARRIAGE_HEIGHT = 1.25f;
-static constexpr float CARRIAGE_LOW = 0.5f; // its lower edge, at rest
+static constexpr float CARRIAGE_LOW = 0.5f; // its lower edge, at the foot
 static constexpr float CARRIAGE_HIGH = 4.7f;
-static constexpr float CARRIAGE_HOP = 2.0f; // a tap takes it at least up to here
-static constexpr float CARRIAGE_UP_SPEED = 22.0f;
-static constexpr float CARRIAGE_DOWN_SPEED = 22.0f;
-static constexpr float CARRIAGE_TOP_TIME = 0.15f;
-static constexpr float FIRE_REST_TIME = 0.08f;
-static constexpr float MISS_REST_TIME = 0.55f; // the same after a climb that popped nothing
-// Pressed again on its way down, it goes back up at once, but only this far.
-static constexpr float CARRIAGE_RELAUNCH = 2.9f;
-// The same when nothing was popped, also from the foot until it is rested.
-static constexpr float CARRIAGE_TIRED = 1.3f;
-static constexpr float HURT_TIME = 2.2f;   // nothing can hurt you again for so long
-static constexpr float PUSH_RADIUS = 4.0f; // being hurt drives balls this near away
+static constexpr float CARRIAGE_SPEED = 19.0f;
+static constexpr float OVERDRIVE_GRACE = 0.6f; // nothing hurts right after it
+static constexpr float HURT_TIME = 2.2f;       // nothing can hurt you again for so long
+static constexpr float PUSH_RADIUS = 4.0f;     // being hurt drives balls this near away
 
 static constexpr float CAMERA_FOV = 0.70f; // vertical, as the scene's camera has it
 
@@ -200,7 +194,7 @@ typedef struct game_ball {
     vec3 velocity;
     quat rotation;
     float formed; // 0..1; solid at 1
-    float grace;  // seconds left in which it can't hurt, nor be popped by the beam
+    float grace;  // seconds left in which it can't hurt, nor be popped by the carriage
     float armour; // the Core: seconds until it can be hit again
     float heat;   // what the renderer sees, see docs/design.md
     float fuse;   // a Nova caught in a blast: seconds until it goes off (0 = not lit)
@@ -215,16 +209,9 @@ typedef struct game_pole {
     vec3 velocity;
     float yaw;
     pole_state state;
-    float carriage;  // height of its lower edge: from there down it is beam
-    float rest;      // seconds left at the top, or before the next shot
-    float reach;     // how high this climb may go
-    float hop;       // and how high it goes at least
-    float tired;     // seconds it still rests after a shot that popped nothing
-    bool again;      // pressed while it was too high to turn around
+    float carriage;  // height of its lower edge
     float overdrive; // seconds left
     float hurt;      // seconds left in which nothing hurts
-    bool shot;       // a shot is under way that counts as a miss if nothing pops
-    bool shot_hit;
 } game_pole;
 
 typedef struct game_camera {
@@ -289,8 +276,8 @@ typedef struct game_state {
     int combo;
     int best_combo;
     int pops;
-    int shots;
-    int shots_hit;
+    int moves;      // how often the carriage was sent
+    int hits_taken; // hearts lost
     float seconds_played;
 
     game_ball balls[GAME_BALL_COUNT];
@@ -301,7 +288,6 @@ typedef struct game_state {
     float slow_left; // real seconds
     float slow_scale;
 
-    bool fire_held;  // the button on a touch screen
     bool fire_tap;   // pressed since the last step
     float danger;    // 0..1, for the stage
     float fireworks; // after winning: seconds until the next
@@ -317,7 +303,6 @@ typedef struct game_state {
     vec3 attract_goal;
     float attract_goal_time;
     float attract_fire_time;
-    float attract_hold_time; // seconds the show still holds the trigger
 
     // Options. They outlive a restart.
     float aspect;

@@ -13,12 +13,6 @@ export function formatTime(seconds) {
   return `${two(Math.floor(whole / 60))}:${two(whole % 60)}`;
 }
 
-// Shots that hit, of all shots → "83%". No shots: a dash, not 0%.
-export function formatAccuracy(hits, shots) {
-  if (!(shots > 0)) return '–';
-  return `${Math.round((Math.min(hits, shots) / shots) * 100)}%`;
-}
-
 // The next number to show while `shown` runs up to `target`: fast when far
 // away, never slower than a few points a frame, never past the target.
 // A lower target (a new run) is taken at once.

@@ -2,7 +2,6 @@
 // is told.
 
 #include "game/harness.h"
-#include "game/pole.h"
 
 static harness h;
 
@@ -65,7 +64,7 @@ static void test_title(void) {
     CHECK(h.fx[GAME_FX_FIRE] > 5);
     CHECK(h.fx[GAME_FX_POP] > 3);
     // But nothing counts, and the page hears nothing of it.
-    CHECK(h.game->score == 0 && h.game->hearts == HEARTS_MAX && h.game->shots == 0);
+    CHECK(h.game->score == 0 && h.game->hearts == HEARTS_MAX && h.game->moves == 0);
     CHECK(h.fx[GAME_FX_HURT] == 0);
     for (int i = GAME_EVENT_POP; i < EVENT_IDS; ++i) {
         CHECK(h.events[i] == 0);
@@ -115,132 +114,68 @@ static void test_moving(void) {
     harness_close(&h);
 }
 
-// Runs until the carriage is back at the foot. Returns how high it got.
-static float ride(float *seconds) {
-    float highest = 0.0f;
-    int steps = 0;
-    do {
-        harness_step(&h);
-        highest = fmaxf(highest, harness_pose(&h, GAME_OBJ_POLE).params[0]);
-        steps += 1;
-    } while (h.game->pole.state != POLE_READY && steps < 1000);
-    *seconds = (float)steps * DT;
-    return highest;
-}
-
-static void test_firing(void) {
+// A press sends the carriage to the other end, always.
+static void test_sending_the_carriage(void) {
     harness_stage(&h);
-    // Shorter than a step, and still a useful hop.
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    float seconds = 0.0f;
-    float highest = ride(&seconds);
-    CHECK(highest >= CARRIAGE_HOP && highest < CARRIAGE_HOP + 0.3f);
-    CHECK(h.fx[GAME_FX_FIRE] == 1 && h.fx[GAME_FX_TOP] == 0);
-
-    // Held, it goes to the top, waits a moment and comes back.
-    harness_run(&h, MISS_REST_TIME);
-    harness_key(&h, BRIDGE_KEY_SPACE, true);
-    highest = ride(&seconds);
-    CHECK_NEAR(highest, CARRIAGE_HIGH, 1e-5f);
-    float way = CARRIAGE_HIGH - CARRIAGE_LOW;
-    float expected = way / CARRIAGE_UP_SPEED + CARRIAGE_TOP_TIME + way / CARRIAGE_DOWN_SPEED;
-    CHECK_NEAR(seconds, expected, 0.05f);
-    CHECK(h.fx[GAME_FX_FIRE] == 2 && h.fx[GAME_FX_TOP] == 1);
-    // Still held: again, by itself, but after a miss it takes a while.
-    harness_run(&h, MISS_REST_TIME - 0.05f);
-    CHECK(h.fx[GAME_FX_FIRE] == 2);
-    harness_run(&h, 0.07f);
-    CHECK(h.fx[GAME_FX_FIRE] == 3);
-    // Let go on the way up: it turns around at once.
-    harness_run(&h, 0.06f);
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
-    highest = ride(&seconds);
-    CHECK(highest > CARRIAGE_HOP && highest < 3.5f);
-
-    harness_close(&h);
-}
-
-// A press acts in the very step it arrives in, wherever the carriage is.
-static void test_a_press_is_instant(void) {
-    harness_stage(&h);
-    game_pole *pole = &h.game->pole;
-    harness_forget(&h);
-
-    // Right after a miss, when holding on would have to wait.
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_run(&h, 1.0f);
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_step(&h);
-    while (pole->state != POLE_READY) {
-        harness_step(&h);
-    }
-    CHECK(pole->rest > 0.3f);
-    harness_forget(&h);
+    const game_pole *pole = &h.game->pole;
+    CHECK(pole->state == POLE_LOW);
+    // In the very step it arrives in, however short it was.
     harness_tap(&h, BRIDGE_KEY_SPACE);
     harness_step(&h);
     CHECK(h.fx[GAME_FX_FIRE] == 1);
-    CHECK(pole->state == POLE_CLIMBING && pole->carriage > CARRIAGE_LOW);
+    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], 1.0f, 0.0f);
+    CHECK(pole->state == POLE_RISING && pole->carriage > CARRIAGE_LOW);
+    float way = (CARRIAGE_HIGH - CARRIAGE_LOW) / CARRIAGE_SPEED;
+    harness_run(&h, way);
+    CHECK(pole->state == POLE_HIGH && pole->carriage == CARRIAGE_HIGH);
+    CHECK(h.fx[GAME_FX_STOP] == 1);
+    harness_run(&h, 3.0f); // and there it stays
+    CHECK(pole->state == POLE_HIGH);
 
-    // On its way down: it turns around, but gets no higher than half way.
-    while (pole->state != POLE_RETURNING) {
-        harness_step(&h);
-    }
+    // Holding on makes no difference.
     harness_key(&h, BRIDGE_KEY_SPACE, true);
     harness_step(&h);
+    CHECK(pole->state == POLE_FALLING);
+    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], -1.0f, 0.0f);
+    harness_run(&h, 3.0f);
+    CHECK(pole->state == POLE_LOW && pole->carriage == CARRIAGE_LOW);
+    harness_key(&h, BRIDGE_KEY_SPACE, false);
+    harness_run(&h, 1.0f);
+    CHECK(pole->state == POLE_LOW);
     CHECK(h.fx[GAME_FX_FIRE] == 2);
-    CHECK(pole->state == POLE_CLIMBING);
-    float highest = 0.0f;
-    for (int i = 0; i < 60; ++i) {
-        harness_step(&h);
-        highest = fmaxf(highest, pole->carriage);
-    }
-    CHECK(highest <= CARRIAGE_RELAUNCH + 1e-3f);
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
-    harness_run(&h, 1.0f);
 
-    // Pressed right after a miss and held: a hop now, and the rest of the way
-    // as soon as it has rested.
+    // On its way it turns around, as often as you like.
+    harness_action(&h, GAME_ACTION_FIRE, 1.0f); // the button does the same
+    harness_action(&h, GAME_ACTION_FIRE, 0.0f);
+    harness_run(&h, way * 0.5f);
+    float reached = pole->carriage;
+    CHECK(pole->state == POLE_RISING);
     harness_tap(&h, BRIDGE_KEY_SPACE);
     harness_step(&h);
-    while (pole->state != POLE_READY) {
-        harness_step(&h);
-    }
-    harness_key(&h, BRIDGE_KEY_SPACE, true);
-    harness_run(&h, 0.2f);
-    CHECK_NEAR(pole->carriage, CARRIAGE_TIRED, 1e-3f);
-    harness_run(&h, MISS_REST_TIME);
-    CHECK_NEAR(pole->carriage, CARRIAGE_HIGH, 1e-3f);
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
-    harness_run(&h, 1.0f);
-
-    // Too high to turn around: it does so as soon as it is low enough.
-    harness_key(&h, BRIDGE_KEY_SPACE, true);
-    while (pole->state != POLE_TOP) {
-        harness_step(&h);
-    }
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
-    harness_step(&h);
-    harness_forget(&h);
+    CHECK(pole->state == POLE_FALLING && pole->carriage < reached);
     harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_run(&h, 0.18f);
-    CHECK(h.fx[GAME_FX_FIRE] == 1);
+    harness_step(&h);
+    CHECK(pole->state == POLE_RISING);
+    CHECK(h.fx[GAME_FX_FIRE] == 5);
+    CHECK(h.game->moves == 5);
     harness_close(&h);
 }
 
-// A press remembered from before overdrive must not fire by itself after it.
-static void test_overdrive_forgets_a_press(void) {
-    harness_stage(&h);
-    harness_key(&h, BRIDGE_KEY_SPACE, true);
-    harness_run(&h, 0.05f);
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
+// It stays where it is from one wave to the next.
+static void test_carriage_between_waves(void) {
+    harness_open(&h);
+    harness_play(&h, 1);
     harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_run(&h, 0.4f);
+    h.game->hearts = 1;
+    harness_clear(&h);
+    harness_run(&h, CLEARED_TIME + 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 2);
+    CHECK(h.game->pole.state == POLE_HIGH);
+    CHECK(h.game->hearts == 2); // and a heart comes back
+    harness_action(&h, GAME_ACTION_START, 1.0f);
     harness_step(&h);
-    CHECK(h.game->pole.state == POLE_CLIMBING && h.game->pole.again);
-    pole_start_overdrive(&h.runtime, h.game);
-    harness_forget(&h);
-    harness_run(&h, OVERDRIVE_TIME + 1.0f);
-    CHECK(h.fx[GAME_FX_FIRE] == 0);
-    CHECK(h.game->pole.state == POLE_READY);
+    CHECK(h.game->pole.state == POLE_LOW);
     harness_close(&h);
 }
 
@@ -258,7 +193,7 @@ static void test_slow_motion_spares_the_pole(void) {
     harness_close(&h);
 }
 
-static void test_firing_starts_the_wave(void) {
+static void test_a_press_starts_the_wave(void) {
     harness_open(&h);
     harness_action(&h, GAME_ACTION_START, 1.0f);
     harness_run(&h, READY_LEAST + 0.1f);
@@ -266,7 +201,7 @@ static void test_firing_starts_the_wave(void) {
     harness_tap(&h, BRIDGE_KEY_SPACE);
     harness_run(&h, 0.05f);
     CHECK(h.game->phase == GAME_PHASE_PLAYING);
-    CHECK(h.game->pole.state == POLE_CLIMBING);
+    CHECK(h.game->pole.state == POLE_RISING);
     harness_close(&h);
 }
 
@@ -287,12 +222,12 @@ static void test_pause(void) {
     bridge_pose later = harness_pose(&h, 0);
     CHECK(later.position[0] == ball.position[0] && later.position[1] == ball.position[1]);
     CHECK(h.game->time_left == left);
-    CHECK(h.game->pole.state == POLE_READY);
+    CHECK(h.game->pole.state == POLE_LOW);
     harness_key(&h, BRIDGE_KEY_SPACE, false);
     harness_action(&h, GAME_ACTION_PAUSE, 0.0f);
     harness_run(&h, 0.5f);
     CHECK(h.game->phase == GAME_PHASE_PLAYING);
-    CHECK(h.game->shots == 0); // the press in the menu was no shot
+    CHECK(h.game->moves == 0); // the press in the menu was not for the pole
     CHECK(h.game->time_left < left);
 
     harness_action(&h, GAME_ACTION_QUIT, 0.0f);
@@ -393,11 +328,10 @@ int main(void) {
     test_hot_swap();
     test_title();
     test_moving();
-    test_firing();
-    test_a_press_is_instant();
-    test_overdrive_forgets_a_press();
+    test_sending_the_carriage();
+    test_carriage_between_waves();
     test_slow_motion_spares_the_pole();
-    test_firing_starts_the_wave();
+    test_a_press_starts_the_wave();
     test_pause();
     test_wave_cleared();
     test_harmless_balls_dont_hold_up_a_wave();

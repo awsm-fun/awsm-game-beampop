@@ -1,4 +1,4 @@
-// rules.c — what happens when beam, pole, balls and blasts meet.
+// rules.c — what happens when carriage, pole, balls and blasts meet.
 //
 // The title's show uses the same code, but there nothing counts and nobody
 // gets hurt.
@@ -90,6 +90,12 @@ static void heal(runtime_state *runtime, game_state *game) {
     fx_play(runtime, GAME_FX_HEAL, game->pole.position, VEC3_UP, 1.0f, 0);
 }
 
+void rules_give_heart(runtime_state *runtime, game_state *game) {
+    if (game->hearts < HEARTS_MAX) {
+        heal(runtime, game);
+    }
+}
+
 static void hit_core(runtime_state *runtime, game_state *game, int slot) {
     game_ball *core = &game->balls[slot];
     if (core->armour > 0.0f) {
@@ -159,8 +165,9 @@ static void pop(runtime_state *runtime, game_state *game, int slot) {
 // `why`: 0 a ball, 1 the time.
 static void lose_heart(runtime_state *runtime, game_state *game, float why) {
     game->hearts -= 1;
+    game->hits_taken += 1;
     game->untouched = false;
-    game->combo = 1;
+    score_lose_combo(runtime, game);
     game->pole.hurt = HURT_TIME;
     const float values[] = {(float)game->hearts, why};
     runtime_send_event_values(runtime, GAME_EVENT_HURT, game->pole.position, values, 2);
@@ -190,7 +197,7 @@ void rules_time_up(runtime_state *runtime, game_state *game) {
     lose_heart(runtime, game, 1.0f);
 }
 
-// The title: balls just bounce off the bare pole.
+// The title: balls just bounce off the pole.
 static void bounce_off_pole(const game_state *game, game_ball *ball) {
     vec3 gap = vec3_flat(vec3_sub(ball->position, game->pole.position));
     if (vec3_dot(gap, ball->velocity) < 0.0f) {
@@ -210,10 +217,10 @@ void rules_update(runtime_state *runtime, game_state *game, float dt) {
             }
         }
     }
-    // The beam first: whoever fires in time is not hurt.
+    // The carriage first: a ball that touches both is popped.
     for (int i = 0; i < GAME_BALL_COUNT; ++i) {
         const game_ball *ball = &game->balls[i];
-        if (ball_solid(ball) && ball->grace <= 0.0f && pole_beam_touches(game, ball)) {
+        if (ball_solid(ball) && ball->grace <= 0.0f && pole_carriage_touches(game, ball)) {
             pop(runtime, game, i);
         }
     }

@@ -21,8 +21,8 @@ void score_reset(game_state *game) {
     game->combo = 1;
     game->best_combo = 1;
     game->pops = 0;
-    game->shots = 0;
-    game->shots_hit = 0;
+    game->moves = 0;
+    game->hits_taken = 0;
     game->seconds_played = 0.0f;
 }
 
@@ -34,10 +34,6 @@ void score_pop(runtime_state *runtime, game_state *game, const game_ball *ball, 
     int points = (int)lroundf(exact / 10.0f) * 10;
     game->score += points;
     game->pops += 1;
-    if (game->pole.shot && !game->pole.shot_hit) {
-        game->pole.shot_hit = true;
-        game->shots_hit += 1;
-    }
 
     float x = 0.0f;
     float y = 0.0f;
@@ -53,10 +49,10 @@ void score_pop(runtime_state *runtime, game_state *game, const game_ball *ball, 
     game->combo = game->combo < COMBO_MAX ? game->combo + 1 : COMBO_MAX;
 }
 
-void score_miss(runtime_state *runtime, game_state *game) {
+void score_lose_combo(runtime_state *runtime, game_state *game) {
     if (game->combo > 1) {
         float lost = (float)game->combo;
-        runtime_send_event_values(runtime, GAME_EVENT_MISS, game->pole.position, &lost, 1);
+        runtime_send_event_values(runtime, GAME_EVENT_COMBO_LOST, game->pole.position, &lost, 1);
     }
     game->combo = 1;
 }
@@ -79,7 +75,7 @@ void score_send_result(runtime_state *runtime, game_state *game) {
     const float values[] = {
         (float)game->score,      (float)game->wave,
         (float)game->best_combo, (float)game->pops,
-        (float)game->shots,      (float)game->shots_hit,
+        (float)game->moves,      (float)game->hits_taken,
         game->seconds_played,    game->phase == GAME_PHASE_WON ? 1.0f : 0.0f,
     };
     runtime_send_event_values(runtime, GAME_EVENT_RESULT, game->pole.position, values, 8);

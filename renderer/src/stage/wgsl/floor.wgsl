@@ -34,7 +34,7 @@ col += bp_floor_light(m, p, px) * mix(1.0, 0.4, cut);
 let foot = bp_pole(m);
 let beam = bp_beam(m);
 let d = distance(p.xz, foot.xz);
-let hot = mix(bp_hot(m), vec3<f32>(0.1, 1.0, 0.25), bp_overdrive(m) * 0.75);
+let hot = bp_pole_color(m);
 col += hot * beam.z * 0.05 / (0.10 + d * d * d * 1.5) * mix(1.0, 0.5, cut);
 // Raking light from the beam on scratches and edges.
 let to_pole = normalize(vec3<f32>(foot.x - p.x, 0.5, foot.z - p.z));
