@@ -22,6 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
 use awsm_renderer::core::renderer::{AwsmRendererWebGpuBuilder, DeviceRequestLimits};
+use awsm_renderer::shadows::ShadowsConfig;
 use awsm_renderer::web_global;
 use awsm_renderer::{AwsmRenderer, AwsmRendererBuilder, RendererLoadingPhase};
 use awsm_renderer_scene_loader::basis::{configure, BasisWorkerConfig};
@@ -157,6 +158,23 @@ fn settings_config() -> SettingsConfig {
             ..ResolutionPolicy::default()
         },
         ..SettingsConfig::default()
+    }
+}
+
+/// Nothing here casts a shadow. The renderer makes its shadow maps anyway, and
+/// at their usual sizes they take 576 MB of the GPU's memory, so they are as
+/// small as it allows. `[shadows]` in scene.toml says the same: loading the
+/// scene would make them anew if it differed.
+fn no_shadows() -> ShadowsConfig {
+    ShadowsConfig {
+        atlas_size: 256,
+        evsm_atlas_size: 256,
+        cascade_resolution: 256,
+        cascade_array_max_layers: 1,
+        max_point_shadows: 1,
+        point_shadow_resolution: 64,
+        denoise: false,
+        ..ShadowsConfig::default()
     }
 }
 
@@ -484,6 +502,7 @@ impl App {
             // Built with the page's anti-aliasing from the start, so start-up
             // compiles exactly the pipelines this session uses.
             .with_anti_aliasing(anti_alias.to_anti_aliasing())
+            .with_shadows_config(no_shadows())
             // GPU timestamp queries, folded into one whole-frame time for the
             // page's stats panel ("gpu time"). Cheap, and silently off on a
             // device without `timestamp-query`.

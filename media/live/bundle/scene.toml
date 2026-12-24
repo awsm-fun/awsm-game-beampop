@@ -23,6 +23,13 @@ skybox = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
 specular = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
 irradiance = { ktx = { asset_id = "00000000-0000-4000-8000-0000000000ff" } }
 
+# Nothing casts a shadow: the smallest maps there can be (render.rs, no_shadows).
+[shadows]
+atlas_size = 256
+evsm_atlas_size = 256
+max_point_shadows = 1
+point_shadow_resolution = 64
+
 [post_process]
 tonemapping = "khronos_neutral_pbr"
 exposure = 0.0
