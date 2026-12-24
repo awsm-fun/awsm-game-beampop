@@ -43,10 +43,13 @@ pub fn list<T: Into<JsValue>>(items: impl IntoIterator<Item = T>) -> JsValue {
     items.into_iter().map(Into::into).collect::<Array>().into()
 }
 
-/// What went wrong, as the browser says it.
+/// What went wrong, as the browser says it. The GPU's errors are not
+/// JavaScript `Error`s, but they have a `message` too.
 pub fn say(err: &JsValue) -> String {
-    err.dyn_ref::<js_sys::Error>()
-        .map_or_else(|| format!("{err:?}"), |err| String::from(err.message()))
+    Reflect::get(err, &"message".into())
+        .ok()
+        .and_then(|message| message.as_string())
+        .unwrap_or_else(|| format!("{err:?}"))
 }
 
 pub async fn wait<T: JsCast>(promise: js_sys::Promise) -> Result<T, String> {
@@ -103,7 +106,16 @@ impl Gpu {
         } else {
             vec![]
         };
-        let descriptor = object(&[("requiredFeatures", list(features))]);
+        // As large a canvas as there can be; the page asks the adapter how large
+        // that is (render.rs). Everything else fits the limits all devices have.
+        let limits = object(&[(
+            "maxTextureDimension2D",
+            adapter.limits().max_texture_dimension_2d().into(),
+        )]);
+        let descriptor = object(&[
+            ("requiredFeatures", list(features)),
+            ("requiredLimits", limits),
+        ]);
         let promise = call(&adapter, "requestDevice", &[descriptor])?;
         let device: GpuDevice = wait(promise.unchecked_into()).await?;
         let context: GpuCanvasContext = canvas

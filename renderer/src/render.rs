@@ -120,10 +120,13 @@ fn watch_device_lost(gpu: &Gpu) {
         tracing::warn!("the GPU device was lost ({reason}); drawing has stopped");
         page::post_gpu_lost(&reason);
     });
-    // Whatever the GPU's checks find wrong, the page hears of it.
-    let complain = Closure::<dyn FnMut(JsValue)>::new(|event: JsValue| {
-        let error = js_sys::Reflect::get(&event, &"error".into()).unwrap_or_default();
-        page::post_error(&format!("GPU: {}", gpu::say(&error)));
+    // What the GPU's checks find wrong is wrong in every frame: once is enough.
+    let seen = Cell::new(false);
+    let complain = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+        if !seen.replace(true) {
+            let error = js_sys::Reflect::get(&event, &"error".into()).unwrap_or_default();
+            tracing::error!("GPU: {}", gpu::say(&error));
+        }
     });
     gpu.device
         .set_onuncapturederror(Some(complain.as_ref().unchecked_ref()));
@@ -711,8 +714,9 @@ impl App {
         }
         post_to_page(&SettingsToPage::AaCompileDone {
             ok: error.is_none(),
+            // What runs now: the old one if the new one failed.
+            mode: self.renderer.anti_aliasing(),
             error,
-            mode,
             taa_fallback: None,
         });
     }

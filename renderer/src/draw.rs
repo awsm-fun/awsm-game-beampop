@@ -425,6 +425,14 @@ impl Renderer {
         self.write_post();
     }
 
+    pub fn anti_aliasing(&self) -> AaMode {
+        if self.samples > 1 {
+            AaMode::Msaa
+        } else {
+            AaMode::Off
+        }
+    }
+
     /// Whether changing to `mode` has to compile first.
     pub fn compiles(&self, mode: AaMode) -> bool {
         let slot = usize::from(samples(mode) > 1);

@@ -54,7 +54,7 @@ only plays the results. The music is nine loops that run in step; the wave, the 
 heart turn them up and down. [docs/sound.md](docs/sound.md) says more.
 
 To look at one wave: `?wave=3`. Without the page over it: `?shot`. With the loading log: `?debug`.
-Settings can be reset with `?reset`, and `?aa=taa` tries an anti-aliasing mode for one visit.
+Settings can be reset with `?reset`, and `?aa=off` tries an anti-aliasing mode for one visit.
 
 ## Quick start
 
@@ -208,14 +208,8 @@ going. `printf` from C shows in the browser console as `[app] …`.
 Variables: `RELOAD=page` (reload instead of swap), `OPEN=` (no browser),
 `PORT=9000`.
 
-A hot-swapped app starts from scratch. With `GAME_RELOAD_SCENE_ON_HOT_SWAP`
-at `1` (the default, in `app/src/game/game.h`) it also asks the renderer to
-load the
-scene again, so every save starts from `scene.toml` whatever the previous
-build did to the world; the loading screen shows for the second that takes.
-At `0` it takes over the renderer's current world: instant, and bound nodes
-go back to where they were authored. Either way the WebGPU device and the
-page stay.
+A hot-swapped app starts from scratch: the new one gets the scene as `scene.toml` has it. The WebGPU
+device and the page stay, and so do effects that are still running.
 
 | Task | What it does |
 | --- | --- |
