@@ -5,7 +5,7 @@ let time = bp_time(m);
 let n = normalize(input.world_normal);
 let v = input.surface_to_camera;
 let ndv = abs(dot(n, v));
-let rim = pow(1.0 - ndv, 2.0);
+let rim = bp_pow(1.0 - ndv, 2.0);
 let a = m.age;
 let ink = m.ink;
 var col = vec3<f32>(0.0);
@@ -22,9 +22,9 @@ if (m.kind < 0.5) {
     body = 0.05 + left * 0.10 * fade;
 } else if (m.kind < 1.5) {
     let fire = bp_fbm3(n * 2.6 + vec3<f32>(0.0, -time * 1.2, m.seed * 9.0));
-    let fade = pow(1.0 - a, 1.4);
+    let fade = bp_pow(1.0 - a, 1.4);
     let crackle = smoothstep(0.55 + a * 0.2, 0.60 + a * 0.2, fire) * (1.0 - smoothstep(0.62 + a * 0.2, 0.68 + a * 0.2, fire));
-    let edge = pow(1.0 - ndv, 5.0);
+    let edge = bp_pow(1.0 - ndv, 5.0);
     col = ink * (edge * 1.5 + rim * 0.10 + crackle * 0.55) * fade + vec3<f32>(0.8, 0.45, 0.15) * edge * edge * fade;
     col += vec3<f32>(1.0, 0.5, 0.2) * exp(-a * 18.0) * 0.7;
     body = 0.06;
@@ -37,7 +37,7 @@ if (m.kind < 0.5) {
 } else {
     let q = vec2<f32>(atan2(n.z, n.x) * 3.2, n.y * 5.0);
     let hexes = 1.0 - smoothstep(0.02, 0.10, bp_cells(q).x);
-    let fade = pow(1.0 - a, 1.2);
+    let fade = bp_pow(1.0 - a, 1.2);
     col = ink * (rim * 1.8 + hexes * 0.9) * fade * (0.7 + 0.3 * sin(time * 40.0));
 }
 return TransparentShadingOutput(vec4<f32>(max(col, vec3<f32>(0.0)) / body, body));

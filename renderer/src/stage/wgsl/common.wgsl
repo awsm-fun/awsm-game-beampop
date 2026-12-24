@@ -84,6 +84,11 @@ fn bp_cells(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(sqrt(second) - sqrt(best), id);
 }
 
+// WGSL's pow() has no answer for a base below 0: some graphics cards give NaN,
+// which then spreads as black. Use these two instead, always.
+fn bp_pow(x: f32, y: f32) -> f32 { return pow(max(x, 1e-5), y); }
+fn bp_sq(x: f32) -> f32 { return x * x; }
+
 // ── Small tools ────────────────────────────────────────────────────────────
 
 // A line `width` wide each way, `px`: how wide a pixel is here.
@@ -181,14 +186,14 @@ fn bp_rings(q: vec2<f32>, size: f32, a: f32, seed: f32, px: f32) -> f32 {
     let reach = size * 4.2 + 0.2;
     if (r > reach || a >= 1.0) { return 0.0; }
     let turn = atan2(q.y, q.x) / BP_TAU + 0.5;
-    let grow = 1.0 - pow(1.0 - a, 3.0);
+    let grow = 1.0 - bp_pow(1.0 - a, 3.0);
     let fade = (1.0 - a) * (1.0 - a);
     let round = px / max(r * BP_TAU, 0.05) * 2.0;    // a pixel, in turns
     var v = bp_ring(r, size * (0.45 + 0.55 * grow), 0.034, px) * 1.5;
     v += bp_ring(r, size * (0.62 + 0.75 * grow), 0.012, px) * 0.9;
     v += bp_ring(r, size * (0.8 + 1.3 * grow), 0.017, px) * bp_dash(turn * 32.0 + seed, 0.45, round * 32.0) * 0.8;
     v += bp_ring(r, size * (1.0 + 1.9 * grow), 0.011, px) * bp_dash(turn * 5.0 + seed + a * 0.6, 0.6, round * 5.0) * 0.8;
-    v += exp(-r * r / (size * size * 0.30)) * pow(1.0 - a, 7.0) * 0.8;
+    v += exp(-r * r / (size * size * 0.30)) * bp_pow(1.0 - a, 7.0) * 0.8;
     return v * fade;
 }
 // Which side of the box: 0 -x, 1 +x, 2 floor, 3 top, 4 -z, 5 +z.
@@ -224,7 +229,7 @@ fn bp_sky(m: MaterialData, rd: vec3<f32>, blur: f32, studio: f32) -> vec3<f32> {
     let off = (fract(pillar) - 0.5) * BP_TAU / 14.0;
     let wide = 0.0035 + blur * 0.7;
     let seam = exp(-off * off / (wide * wide)) * 0.0035 / wide * smoothstep(-0.02, 0.02, rd.y) * exp(-max(rd.y - 0.14, 0.0) * 5.0);
-    col += mix(main, accent, 0.35) * seam * (1.0 + bp_sweep(m).w * exp(-pow((44.0 - bp_sweep(m).z) * 0.14, 2.0)) * 5.0) * 1.6;
+    col += mix(main, accent, 0.35) * seam * (1.0 + bp_sweep(m).w * exp(-bp_sq((44.0 - bp_sweep(m).z) * 0.14)) * 5.0) * 1.6;
     if (studio < 0.5) { return col; }
     // Studio lights nobody sees directly. They give glossy things their shape.
     let key = max(dot(rd, normalize(vec3<f32>(-0.52, 0.74, 0.42))), 0.0);
@@ -239,7 +244,7 @@ fn bp_sky(m: MaterialData, rd: vec3<f32>, blur: f32, studio: f32) -> vec3<f32> {
     col += mix(accent, vec3<f32>(0.25, 0.4, 1.2), 0.45) * smoothstep(0.72, 1.0, fill) * 0.55;
     col += bp_hot(m) * smoothstep(0.80, 0.99, kick) * 0.55;
     // A band of haze at eye height: the bright line in all chrome.
-    col += mix(main, accent, 0.5 + 0.5 * sin(atan2(rd.z, rd.x) * 2.0)) * exp(-pow((rd.y - 0.10) * 7.0, 2.0)) * 0.30;
+    col += mix(main, accent, 0.5 + 0.5 * sin(atan2(rd.z, rd.x) * 2.0)) * exp(-bp_sq((rd.y - 0.10) * 7.0)) * 0.30;
     // A far city of lights: the specks in the chrome.
     let g = vec2<f32>(atan2(rd.z, rd.x) * 3.2, rd.y * 5.5);
     let cell = floor(g);
@@ -288,7 +293,7 @@ fn bp_ball_far(m: MaterialData, i: u32, p: vec3<f32>, rd: vec3<f32>, blur: f32) 
     let look = bp_w(m, BP_LOOKS + i);
     let n = (p - b.xyz) / b.w;
     let r = reflect(rd, n);
-    let rim = pow(1.0 - max(dot(-rd, n), 0.0), 3.0);
+    let rim = bp_pow(1.0 - max(dot(-rd, n), 0.0), 3.0);
     var col: vec3<f32>;
     if (look.x < 0.5 || look.x > 3.5) {
         col = (bp_frame(m, p, r, 60.0, 0.06 + blur) + bp_sky(m, r, 0.1 + blur, 1.0)) * 0.8 + vec3<f32>(0.35, 0.55, 1.1) * rim * 0.9;
@@ -368,7 +373,7 @@ fn bp_trace(m: MaterialData, ro: vec3<f32>, rd: vec3<f32>, skip: i32, blur: f32,
         let past = length(max(abs(p.xz) - h.xz, vec2<f32>(0.0)));
         col += bp_floor_light(m, p, ground * blur + 0.01) * exp(-past * 0.4) * 0.8;
         // The wet floor under a mirror mirrors the frame once more.
-        col += bp_frame(m, p, vec3<f32>(rd.x, -rd.y, rd.z), 80.0, 0.05 + blur) * (0.12 + 0.5 * pow(1.0 + rd.y, 3.0));
+        col += bp_frame(m, p, vec3<f32>(rd.x, -rd.y, rd.z), 80.0, 0.05 + blur) * (0.12 + 0.5 * bp_pow(1.0 + rd.y, 3.0));
         return col;
     }
     return col + bp_sky(m, rd, blur, studio);

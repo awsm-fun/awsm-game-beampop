@@ -23,7 +23,7 @@ let wide = 1.0 + over * 0.45;
 
 var col = vec3<f32>(0.0);
 // Core.
-let core = exp(-pow(miss / (0.045 * wide), 2.0));
+let core = exp(-bp_sq(miss / (0.045 * wide)));
 col += (vec3<f32>(1.3, 1.0, 1.5) + hot * 1.6) * core * ends * wobble;
 // Glow in the air.
 col += hot * (exp(-miss * miss * 40.0) * 0.38 + exp(-miss * 6.0) * 0.07) * ends * wobble;

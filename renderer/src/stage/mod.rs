@@ -610,7 +610,8 @@ impl Stage {
     fn lift(&mut self, at: Vec3, ink: Vec3) {
         self.ripple(at, Vec3::Y, 1.3, if ink.y > 0.5 { 2.0 } else { 3.0 }, 1.1);
         self.start_sweep(at, 20.0, 0.9);
-        self.shells_on_pole(ink);
+        // Around the pole, and it stays there when the pole moves.
+        self.shell_on(true, 3.0, ink, Vec3::Y * 1.2, 0.6, 2.0, 0.9);
         for i in 0..5 {
             self.sparks.burst(&Burst {
                 at: at + Vec3::Y * (0.6 + i as f32 * 1.1),
@@ -621,13 +622,6 @@ impl Stage {
                 ink,
                 life: 1.1,
             });
-        }
-    }
-
-    fn shells_on_pole(&mut self, ink: Vec3) {
-        self.shell(3.0, ink, Vec3::Y * 1.2, 0.6, 2.0, 0.9);
-        if let Some(shell) = self.newest_shell() {
-            shell.on_pole = true;
         }
     }
 
@@ -666,6 +660,20 @@ impl Stage {
     }
 
     fn shell(&mut self, kind: f32, ink: Vec3, at: Vec3, from: f32, to: f32, life: f32) {
+        self.shell_on(false, kind, ink, at, from, to, life);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shell_on(
+        &mut self,
+        on_pole: bool,
+        kind: f32,
+        ink: Vec3,
+        at: Vec3,
+        from: f32,
+        to: f32,
+        life: f32,
+    ) {
         // A free one, or the one nearest its end.
         let left = |shell: &Shell| shell.live.map_or(-1.0, |l| l.life - l.age);
         let Some(slot) = self
@@ -684,15 +692,8 @@ impl Stage {
             age: 0.0,
             life,
             seed: (self.time * 7.3).fract(),
-            on_pole: false,
+            on_pole,
         });
-    }
-
-    fn newest_shell(&mut self) -> Option<&mut ShellLife> {
-        self.shells
-            .iter_mut()
-            .filter_map(|shell| shell.live.as_mut())
-            .min_by(|a, b| a.age.total_cmp(&b.age))
     }
 
     fn start_sweep(&mut self, from: Vec3, speed: f32, strength: f32) {

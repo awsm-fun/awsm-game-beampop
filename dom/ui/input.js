@@ -222,7 +222,17 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
 
   function padFrame(dt) {
     const pad = [...(navigator.getGamepads?.() ?? [])].find((one) => one?.connected && one.mapping === 'standard');
-    if (!pad) return;
+    if (!pad) {
+      // It was unplugged or fell asleep: what it held is let go.
+      setFire('pad', false);
+      if (padStickOn) {
+        stickX = 0;
+        stickY = 0;
+        padStickOn = false;
+      }
+      padDown = new Set();
+      return;
+    }
     const down = new Set();
     pad.buttons.forEach((button, i) => {
       if (button.pressed || button.value > 0.4) down.add(i);

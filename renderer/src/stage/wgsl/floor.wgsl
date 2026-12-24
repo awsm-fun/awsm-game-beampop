@@ -26,7 +26,7 @@ let r0 = reflect(-v, n);
 let r = normalize(vec3<f32>(r0.x, max(r0.y, 0.01), r0.z));
 let ndv = clamp(dot(n, v), 0.0, 1.0);
 let blur = 0.004 + rough * 0.085 + cut * 0.06;
-let mirror = mix(0.30, 0.15, smoothstep(0.1, 0.8, rough)) + 0.70 * pow(1.0 - ndv, 3.2);
+let mirror = mix(0.30, 0.15, smoothstep(0.1, 0.8, rough)) + 0.70 * bp_pow(1.0 - ndv, 3.2);
 
 var col = bp_trace(m, p + vec3<f32>(0.0, 0.004, 0.0), r, -1, blur, 1.0, 0.0) * mirror * mix(1.0, 0.25, cut) * (1.0 - wear.g * 0.35);
 // Light that spills onto it.
@@ -43,7 +43,7 @@ col += hot * beam.z * rake * 0.9 / (0.4 + d * 0.5 + d * d * 0.12);
 // The light lines in the slabs answer the beam and every pulse.
 let front0 = distance(p.xz, bp_sweep(m).xy) - bp_sweep(m).z;
 let pulse = bp_sweep(m).w * exp(-front0 * front0 * 0.12);
-let run = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 1.3), 8.0);
+let run = bp_pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 1.3), 8.0);
 col += (mix(bp_main(m), vec3<f32>(0.03, 0.4, 0.9), 0.4) * (0.10 + run * 0.30 + pulse * 3.0) + hot * beam.z * 1.1 * exp(-d * 0.30)) * wear.b * bp_power(m);
 // Two faint lines under the bridge and across it: where the pole stands, seen
 // from any side.

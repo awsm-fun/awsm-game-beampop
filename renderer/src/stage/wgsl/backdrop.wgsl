@@ -35,6 +35,6 @@ col *= smoothstep(0.02, 0.22, up);
 let g = vec2<f32>(turn * 22.0, up * 26.0);
 let cell = floor(g);
 let rnd = bp_hash22(cell);
-let star = smoothstep(0.09, 0.0, length(fract(g) - (0.2 + 0.6 * rnd))) * step(0.90, bp_hash2(cell + 4.0)) * smoothstep(0.05, 0.25, up);
+let star = (1.0 - smoothstep(0.0, 0.09, length(fract(g) - (0.2 + 0.6 * rnd)))) * step(0.90, bp_hash2(cell + 4.0)) * smoothstep(0.05, 0.25, up);
 col += mix(accent, vec3<f32>(0.2, 0.5, 1.0), rnd.x) * star * (0.20 + 0.15 * sin(time + rnd.y * 30.0));
 return OpaqueShadingOutput(col, 1.0);

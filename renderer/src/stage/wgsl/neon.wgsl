@@ -41,7 +41,7 @@ let core = bp_line(miss, mix(0.013, 0.009, near), px);
 var left = h.x - abs(p.x);
 if (upright) { left = min(p.y, h.y - p.y); } else if (far.x < 0.2) { left = h.z - abs(p.z); }
 let glow = smoothstep(0.17, 0.5, left) * (exp(-miss * miss * 700.0) * 0.20 + exp(-miss * 24.0) * 0.085);
-let run = pow(0.5 + 0.5 * sin(along * 0.8 - time * 1.4), 16.0);
+let run = bp_pow(0.5 + 0.5 * sin(along * 0.8 - time * 1.4), 16.0);
 var col = (ink * 1.05 + vec3<f32>(0.05, 0.09, 0.10)) * core * (1.0 + run * 0.8) + ink * glow;
 let sweep = bp_sweep(m);
 let front = distance(p.xz, sweep.xy) - sweep.z;

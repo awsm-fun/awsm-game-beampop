@@ -302,3 +302,14 @@
 .stats .stats-bad .stats-unit {
   color: #ff7a92;
 }
+
+/* The notice about a slow machine waits for a calm moment, out of the way: in
+   play it would lie over the arena, and on the results over the buttons. */
+.tune-banner {
+  inset: 20px 20px auto auto;
+  max-width: min(calc(100vw - 40px), 22rem);
+  transform: none;
+}
+body:not([data-phase='title'], [data-phase='paused']) .tune-banner {
+  display: none;
+}

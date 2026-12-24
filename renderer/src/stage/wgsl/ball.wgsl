@@ -16,7 +16,7 @@ let v = input.surface_to_camera;
 let ndv = clamp(dot(n, v), 0.0, 1.0);
 let r = reflect(-v, n);
 let o = bp_unrotate(bp_w(m, BP_SPINS + u32(me)), n);
-let rim = pow(1.0 - ndv, 4.0);
+let rim = bp_pow(1.0 - ndv, 4.0);
 // What one pixel covers in the mirror: curved glass shrinks the room, and the
 // more so at the rim.
 let px = bp_pixel(m, p);
@@ -42,7 +42,7 @@ if (kind < 0.5) {
     // a pulse runs through the lines.
     col = col * (1.0 - skin.g * 0.22) + vec3<f32>(0.05, 0.06, 0.12) * skin.g;
     let big = smoothstep(0.45, 0.75, ball.w);
-    let run = pow(0.5 + 0.5 * sin(o.y * 5.0 + o.x * 2.0 - time * 2.2 + seed), 5.0);
+    let run = bp_pow(0.5 + 0.5 * sin(o.y * 5.0 + o.x * 2.0 - time * 2.2 + seed), 5.0);
     col = mix(col, vec3<f32>(0.02, 0.025, 0.06), skin.r * big * 0.55);
     col += mix(bp_accent(m), vec3<f32>(0.15, 0.75, 1.1), 0.6) * skin.r * big * (0.10 + run * 0.95);
     col += vec3<f32>(1.2, 1.4, 2.0) * heat * (0.25 + rim * 2.0);
@@ -57,7 +57,7 @@ if (kind < 0.5) {
     col = shell * (0.25 + 0.72 * wrap) * (1.0 - skin.b * 0.35 * (1.0 - heat)) + vec3<f32>(1.0, 0.30, 0.02) * line * 0.30;
     col += vec3<f32>(1.0, 0.55, 0.12) * vein * (0.75 + 2.2 * heat);
     col += vec3<f32>(1.0, 0.24, 0.01) * (0.03 + heat * 1.3 * beat);
-    let coat = 0.045 + 0.75 * pow(1.0 - ndv, 5.0);
+    let coat = 0.045 + 0.75 * bp_pow(1.0 - ndv, 5.0);
     col += bp_trace(m, p + n * 0.01, r, me, 0.02 + blur, 1.0, 1.0) * coat;
     col += vec3<f32>(1.0, 0.9, 0.75) * smoothstep(0.93, 0.99, dot(r, key)) * 0.55;
 } else if (kind < 2.5) {
@@ -67,10 +67,10 @@ if (kind < 0.5) {
     let swirl = sin((o.y * 3.0 + warp.x * 4.0 + time * 0.5) * 2.2) * 0.5 + 0.5;
     let arc_a = abs(bp_noise3(o * 3.2 + vec3<f32>(time * 0.9, 0.0, seed)) - 0.5);
     let arc_b = abs(bp_noise3(o * 5.5 - vec3<f32>(0.0, time * 1.4, seed)) - 0.5);
-    let arcs = max((1.0 - smoothstep(0.0, 0.03 + blur, min(arc_a, arc_b * 1.4))) * 0.5, skin.r * (0.4 + 0.9 * pow(0.5 + 0.5 * sin(o.y * 6.0 - time * 5.0), 4.0)));
+    let arcs = max((1.0 - smoothstep(0.0, 0.03 + blur, min(arc_a, arc_b * 1.4))) * 0.5, skin.r * (0.4 + 0.9 * bp_pow(0.5 + 0.5 * sin(o.y * 6.0 - time * 5.0), 4.0)));
     col = mix(vec3<f32>(0.0, 0.34, 0.015), vec3<f32>(0.04, 0.95, 0.03), swirl) * (0.16 + 0.80 * wrap * wrap) + vec3<f32>(0.10, 1.0, 0.12) * line * 0.45;
     col += vec3<f32>(0.45, 1.0, 0.35) * arcs * (0.4 + 0.35 * sin(time * 11.0 + o.x * 6.0));
-    let coat = 0.045 + 0.75 * pow(1.0 - ndv, 5.0);
+    let coat = 0.045 + 0.75 * bp_pow(1.0 - ndv, 5.0);
     col += bp_trace(m, p + n * 0.01, r, me, 0.02 + blur, 1.0, 1.0) * coat;
     col += vec3<f32>(0.85, 1.0, 0.85) * smoothstep(0.93, 0.99, dot(r, key)) * 0.35;
 } else {

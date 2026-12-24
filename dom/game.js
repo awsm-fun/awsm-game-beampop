@@ -132,7 +132,10 @@ export function createGame(host) {
 
   // ── What the player asks for ──
 
+  let starting = false; // a new run was asked for, also from the pause menu
+
   function start(wave) {
+    starting = true;
     keepBest();
     run = { wave, score: 0, best: best.value };
     result = null;
@@ -216,7 +219,8 @@ export function createGame(host) {
       case PHASE.READY:
         menus.closeAll();
         result = null;
-        if (before !== PHASE.PAUSED) moments.waveStart(wave);
+        if (before !== PHASE.PAUSED || starting) moments.waveStart(wave);
+        starting = false;
         break;
       case PHASE.PLAYING:
       case PHASE.CLEARED:

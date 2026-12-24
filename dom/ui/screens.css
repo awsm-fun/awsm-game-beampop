@@ -974,7 +974,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   }
 }
 
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 620px) and (orientation: landscape) {
   .screen {
     gap: 10px;
   }
@@ -1060,5 +1060,12 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
   .octo-frame {
     transition: none;
+  }
+}
+
+/* Beside the menu there is little room in a small window. */
+@media (min-width: 700px) and (max-width: 1240px) {
+   {
+    max-width: 19vw;
   }
 }
