@@ -252,6 +252,19 @@ context and the page stay, and so do effects that are still running.
 | renderer | `renderer:dev`, `renderer:release` (LTO, wasm-opt), `renderer:check` (check, clippy, fmt), `renderer:fmt`, `renderer:clean` |
 | other | `dom:build`, `media:build`, `dev:server` (serve `dist/` without building) |
 
+## Deploying
+
+The game goes to [awsm.fun/games](https://awsm.fun/games) through the `main-site` repo, which has the
+tasks and the keys for it. There, `task cdn:publish -- beam-pop`:
+
+1. finds this repo next to it, at `../games/beam-pop`. The folder has to have that name, which is the
+   `slug` in `meta.json`
+2. runs `task build` here, as it is on disk, so be on an up-to-date `main`
+3. uploads `dist/` and `meta.json` to `cdn.awsm.fun`, and puts the site online again with the game in it
+
+`meta.json` is the game's card on the site. The picture that shows when somebody shares the link is
+`site/assets/share/beam-pop.jpg` in `main-site`. On the site the game runs in a frame.
+
 ## Limitations
 
 * **Built and checked on a machine without a GPU.** Frame rate and feel on real hardware, and
