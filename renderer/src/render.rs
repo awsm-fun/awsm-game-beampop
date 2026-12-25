@@ -22,6 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
 use awsm_renderer::core::renderer::{AwsmRendererWebGpuBuilder, DeviceRequestLimits};
+use awsm_renderer::features::{OpaquePath, RendererFeatures};
 use awsm_renderer::shadows::ShadowsConfig;
 use awsm_renderer::web_global;
 use awsm_renderer::{AwsmRenderer, AwsmRendererBuilder, RendererLoadingPhase};
@@ -158,6 +159,15 @@ fn settings_config() -> SettingsConfig {
             ..ResolutionPolicy::default()
         },
         ..SettingsConfig::default()
+    }
+}
+
+/// Everything in one forward pass. The arena has few draws, no lights and its
+/// own shaders, so a visibility buffer has nothing to save here.
+fn forward() -> RendererFeatures {
+    RendererFeatures {
+        opaque_path: OpaquePath::Forward,
+        ..Default::default()
     }
 }
 
@@ -503,6 +513,7 @@ impl App {
             // compiles exactly the pipelines this session uses.
             .with_anti_aliasing(anti_alias.to_anti_aliasing())
             .with_shadows_config(no_shadows())
+            .with_features(forward())
             // GPU timestamp queries, folded into one whole-frame time for the
             // page's stats panel ("gpu time"). Cheap, and silently off on a
             // device without `timestamp-query`.

@@ -81,6 +81,10 @@ task setup   # check the toolchain, configure the C build (writes the compile da
 task dev     # build everything, serve at http://127.0.0.1:8000, open a browser, watch for changes
 ```
 
+> **This branch is an experiment.** It draws everything in one forward pass, with a branch of awsm-renderer that has
+> [a forward path](https://github.com/awsm-fun/awsm-renderer/issues/237). `renderer/Cargo.toml` takes the renderer from there
+> until it is released. The game and its materials are unchanged.
+
 The first build compiles awsm-renderer and its dependencies: several minutes,
 once per Rust profile (dev and release are separate). CI runs on Ubuntu.
 

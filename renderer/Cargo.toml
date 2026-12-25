@@ -97,3 +97,23 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 
+
+# The forward path is not in a release yet (awsm-fun/awsm-renderer#237), so every
+# awsm-renderer crate comes from its branch. Remove this once it is released.
+[patch.crates-io]
+awsm-renderer = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-codec-basis = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-codec-meshopt = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-core = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-curves = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-geometry = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-glb-export = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-gltf = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-lod-bake = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-materials = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-meshgen = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-mujoco-format = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-particles = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-scene = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-scene-loader = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
+awsm-renderer-tangents = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
