@@ -68,7 +68,7 @@ jobs:
       - name: Check
         run: task check
 
-  # What deploy.yml does on `main`, so that it can't break there first.
+  # The release build, which `task check` doesn't cover.
   build:
     name: build
     if: github.event_name == 'pull_request'
