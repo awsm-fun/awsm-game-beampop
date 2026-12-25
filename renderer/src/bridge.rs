@@ -32,7 +32,7 @@ use wasm_bindgen::JsValue;
 /// `BRIDGE_MAGIC` ('AWSB' as a little-endian word) and `BRIDGE_VERSION`.
 mod handshake {
     pub const MAGIC: u32 = 0x4253_5741;
-    pub const VERSION: u32 = 1;
+    pub const VERSION: u32 = 2;
 }
 
 /// Byte offsets in `bridge_header`.
@@ -115,6 +115,8 @@ mod pose {
     pub const POSITION: u32 = 0;
     pub const ROTATION: u32 = 12;
     pub const FLAGS: u32 = 28;
+    pub const SCALE: u32 = 32;
+    pub const PARAMS: u32 = 36;
 }
 
 /// Byte offsets in `bridge_ring`.
@@ -136,7 +138,7 @@ mod size {
     pub const HEADER: u32 = 128;
     pub const STATS: u32 = 64;
     pub const SNAPSHOT_HEADER: u32 = 16;
-    pub const POSE: u32 = 32;
+    pub const POSE: u32 = 48;
     pub const RING: u32 = 64;
     pub const RECORD: u32 = 64;
     pub const TIMING: u32 = 64;
@@ -156,6 +158,7 @@ mod record_type {
     pub const SCENE_READY: u32 = 18;
     pub const CMD_BIND: u32 = 32;
     pub const CMD_RELOAD_SCENE: u32 = 33;
+    pub const CMD_FX: u32 = 34;
 }
 
 /// `BRIDGE_POSE_*` flags.
@@ -196,6 +199,10 @@ pub struct Pose {
     /// Quaternion x, y, z, w.
     pub rotation: [f32; 4],
     flags: u32,
+    /// Multiplies the scale the node was authored with; 0 hides it.
+    pub scale: f32,
+    /// What the object's look depends on (see the stage).
+    pub params: [f32; 3],
 }
 
 impl Pose {
@@ -243,9 +250,22 @@ pub enum Command {
     Bind { slot: u32, node: u32 },
     /// `BRIDGE_CMD_RELOAD_SCENE`: throw the scene away and load it again.
     ReloadScene,
+    /// `BRIDGE_CMD_FX`: something happened that the stage shows for a moment.
+    Fx(Fx),
     /// A record type this build does not know. Records are fixed-size and
     /// tagged precisely so that such a record can simply be skipped.
     Unknown { kind: u32 },
+}
+
+/// `BRIDGE_CMD_FX`: one effect to play.
+#[derive(Clone, Copy, Debug)]
+pub struct Fx {
+    /// `GAME_FX_*` in app/src/game/game.h.
+    pub kind: u32,
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+    pub size: f32,
+    pub variant: u32,
 }
 
 // Tie the decoding structs to the checked constants: if bridge.h changes and
@@ -254,6 +274,8 @@ const _: () = assert!(size_of::<Pose>() == size::POSE as usize);
 const _: () = assert!(offset_of!(Pose, position) == pose::POSITION as usize);
 const _: () = assert!(offset_of!(Pose, rotation) == pose::ROTATION as usize);
 const _: () = assert!(offset_of!(Pose, flags) == pose::FLAGS as usize);
+const _: () = assert!(offset_of!(Pose, scale) == pose::SCALE as usize);
+const _: () = assert!(offset_of!(Pose, params) == pose::PARAMS as usize);
 const _: () = assert!(size_of::<SnapshotHeader>() == size::SNAPSHOT_HEADER as usize);
 const _: () = assert!(offset_of!(SnapshotHeader, version) == snapshot::VERSION as usize);
 const _: () = assert!(offset_of!(SnapshotHeader, step) == snapshot::STEP as usize);
@@ -313,6 +335,16 @@ impl Record {
         match self.kind {
             record_type::CMD_BIND => Command::Bind { slot, node },
             record_type::CMD_RELOAD_SCENE => Command::ReloadScene,
+            record_type::CMD_FX => {
+                let f = |i: usize| f32::from_bits(self.payload[i]);
+                Command::Fx(Fx {
+                    kind: slot,
+                    position: [f(1), f(2), f(3)],
+                    direction: [f(4), f(5), f(6)],
+                    size: f(7),
+                    variant: self.payload[8],
+                })
+            }
             kind => Command::Unknown { kind },
         }
     }
@@ -638,6 +670,34 @@ impl Bridge {
         store(&self.words, header::FRAME_TIME_US / 4, frame_time_us);
         let _ = Atomics::add(&self.words, header::FRAME_TICK / 4, 1);
         let _ = Atomics::notify(&self.words, header::FRAME_TICK / 4);
+    }
+
+    /// Waits until the app has published a step at or past `moment_us`: the
+    /// burst that [`Self::begin_frame`] just woke it for. That takes well under
+    /// a millisecond; after `most_ms` it gives up, and the frame shows what
+    /// there is.
+    pub fn wait_for(&self, moment_us: u32, most_ms: f64, now_ms: impl Fn() -> f64) {
+        let until = now_ms() + most_ms;
+        loop {
+            let latest = self.latest_step();
+            let there = self
+                .step_time(latest)
+                .is_some_and(|time| time.wrapping_sub(moment_us) as i32 >= 0);
+            let left = until - now_ms();
+            // Nothing published at all: a game that is just starting.
+            if there || latest == 0 || left <= 0.0 {
+                return;
+            }
+            let waited = Atomics::wait_with_timeout(
+                &self.words,
+                header::LATEST_STEP / 4,
+                latest as i32,
+                left,
+            );
+            if waited.is_err() {
+                return; // a thread that may not wait
+            }
+        }
     }
 
     /// Copies out the snapshots to draw for the moment `display_us` on the

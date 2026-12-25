@@ -1,12 +1,12 @@
 ---
 name: browser-testing
-description: How to run the app in a real browser and check that it works - headless Chrome with WebGPU, screenshots, the console, performance. Use to verify any change a visitor would notice, to debug something that only happens in the browser, or to take a screenshot of the app.
+description: How to run the app in a real browser and check that it works - headless Chrome, screenshots, the console, performance. Use to verify any change a visitor would notice, to debug something that only happens in the browser, or to take a screenshot of the app.
 ---
 
 # Testing in the browser
 
 Use the `chrome-headless` tools. It is real Chrome with the real GPU, only without a
-window, so WebGPU, threads and full frame rates all work.
+window, so WebGL2, threads and full frame rates all work.
 
 (In a Claude Code cloud session there is no GPU: use the `cloud-rendering` skill there.)
 
@@ -34,7 +34,7 @@ others alone.
 | --- | --- |
 | "not cross-origin isolated", no `SharedArrayBuffer` | The page wasn't served with the COOP and COEP headers: use this repo's own tasks |
 | Loading never ends | The loading screen's last line, then failed requests in the network list |
-| Black, no errors | `navigator.gpu`, then whether the camera looks at anything |
+| Black, no errors | Whether there is a WebGL2 context, then whether the camera looks at anything |
 | It works after a reload only | Something races at the start, or an old file came from the cache |
 
 ## Performance

@@ -2,299 +2,130 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Simple multithreaded template · C app · Rust renderer · JS page</title>
-    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Beampop</title>
+    <meta
+      name="description"
+      content="Slide your pole through a neon arena, flip the cylinder, and pop everything that bounces."
+    />
+    <meta name="theme-color" content="#04010d" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <!-- coi-serviceworker (`task build` replaces this line with the shim's script tag) -->
-    <link rel="stylesheet" href="runtime/style.css" />
+    <link rel="preload" href="assets/logo.webp" as="image" type="image/webp" />
+    <link rel="preload" href="assets/fonts/montserrat-700.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="ui/base.css" />
+    <link rel="stylesheet" href="ui/loading.css" />
+    <link rel="stylesheet" href="ui/hud.css" />
+    <link rel="stylesheet" href="ui/moments.css" />
+    <link rel="stylesheet" href="ui/screens.css" />
+    <link rel="stylesheet" href="ui/kit.css" />
+    <!-- Every script the first one needs, so that they come all at once (dom/test/ checks it). -->
+    <link rel="modulepreload" href="runtime/main.js" />
+    <link rel="modulepreload" href="game.js" />
+    <link rel="modulepreload" href="audio/sound.js" />
+    <link rel="modulepreload" href="ui/protocol.js" />
+    <link rel="modulepreload" href="audio/engine.js" />
+    <link rel="modulepreload" href="audio/mix.js" />
+    <link rel="modulepreload" href="runtime/bridge.js" />
+    <link rel="modulepreload" href="runtime/kit/kit-web.js" />
+    <link rel="modulepreload" href="ui/dom.js" />
+    <link rel="modulepreload" href="ui/hud.js" />
+    <link rel="modulepreload" href="ui/format.js" />
+    <link rel="modulepreload" href="ui/input.js" />
+    <link rel="modulepreload" href="ui/stick.js" />
+    <link rel="modulepreload" href="ui/menus.js" />
+    <link rel="modulepreload" href="ui/moments.js" />
+    <link rel="modulepreload" href="ui/chain.js" />
+    <link rel="modulepreload" href="ui/options.js" />
+    <link rel="modulepreload" href="ui/screens.js" />
+    <link rel="modulepreload" href="runtime/loading.js" />
+    <link rel="modulepreload" href="ui/progress.js" />
+    <link rel="modulepreload" href="runtime/kit/settings.js" />
+    <link rel="modulepreload" href="runtime/kit/tune.js" />
+    <link rel="modulepreload" href="runtime/slow.js" />
+    <link rel="modulepreload" href="runtime/kit/stats.js" />
+    <link rel="modulepreload" href="runtime/kit/fullscreen.js" />
     <script type="module" src="runtime/main.js"></script>
   </head>
-  <body>
-    <!-- The page shell, shared by your game and the runtime. Yours to retitle:
-         the <title>, the About text and the loading screen's title below. -->
-    <!-- tabindex: focusable, so pressing it takes the keyboard (see runtime/main.js). -->
-    <canvas id="view" tabindex="-1"></canvas>
+  <!-- data-phase says where the game is, for scripts: boot, title, ready, playing, cleared, over,
+       won, paused or error. -->
+  <body data-phase="boot">
+    <!-- tabindex: focusable, so pressing it takes the keyboard (see ui/input.js). -->
+    <canvas id="view" tabindex="-1" aria-label="The arena"></canvas>
 
-    <!-- Everything drawn over the canvas. runtime/main.js fills in the HUD
-         (with your game's words from game.js); the behaviour lives in
-         runtime/about.js and the awsm-renderer-kit twins in runtime/kit/
-         (settings.js adds the Settings modal, the reduced-quality notice and
-         the compiling overlay in here; stats.js fills the stats panel).
-         Hidden as a whole when the page cannot start (runtime/loading.js,
-         fatal()). -->
+    <!-- Everything drawn over the canvas. Hidden as a whole when the page cannot start. -->
     <div id="ui">
-      <div class="hud" id="hud" aria-live="off"></div>
-
-      <!-- Top right, opt-in through the Stats button. runtime/kit/stats.js
-           fills it with one collapsible group per thread. -->
-      <div class="stats" id="stats" hidden></div>
-
-      <button class="stats-btn" id="stats-btn" type="button">Stats</button>
-      <button class="about-btn" id="about-btn" type="button">About</button>
-      <!-- Bottom right, side by side: Fullscreen (wired by runtime/kit/fullscreen.js,
-           which hides it where the page cannot go fullscreen) and Settings. -->
-      <div class="corner-btns">
-        <button
-          class="fullscreen-btn"
-          id="fullscreen-btn"
-          type="button"
-          aria-label="Fullscreen"
-          title="Fullscreen (F)"
-        >
-          <svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" />
-          </svg>
-          <svg class="fs-leave" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 3v6H3M21 9h-6V3M15 21v-6h6M3 15h6v6" />
-          </svg>
-        </button>
-        <button class="settings-btn" id="settings-btn" type="button">Settings</button>
-      </div>
-
-      <!-- The About modal: what the demo is (About) and what the Stats panel's
-           numbers mean (Stats). The tabs are wired up in runtime/about.js. -->
-      <div class="about-overlay" id="about" hidden>
-        <div class="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
-          <button class="about-close" type="button" aria-label="Close" data-close>×</button>
-          <header class="about-header">
-            <h2 id="about-title">Simple Multithreaded Template</h2>
-            <a
-              class="about-github"
-              href="https://github.com/awsm-fun/awsm-template-simple-multithreaded-c"
-              target="_blank"
-              rel="noopener"
-              >View the template on GitHub ↗</a
-            >
-          </header>
-          <div class="about-tabs" role="tablist" aria-label="About this demo">
-            <button
-              class="about-tab"
-              type="button"
-              role="tab"
-              id="about-tab-about"
-              aria-controls="about-panel-about"
-              aria-selected="true"
-            >
-              About
-            </button>
-            <button
-              class="about-tab"
-              type="button"
-              role="tab"
-              id="about-tab-stats"
-              aria-controls="about-panel-stats"
-              aria-selected="false"
-              tabindex="-1"
-            >
-              Stats
-            </button>
-          </div>
-
-          <div
-            class="about-panel"
-            role="tabpanel"
-            id="about-panel-about"
-            aria-labelledby="about-tab-about"
-            tabindex="0"
-          >
-            <p>
-              A ball you can roll around a floor: the smallest useful web app on three threads,
-              and a template to start your own from.
-            </p>
-            <h3>Controls</h3>
-            <table class="about-keys">
-              <tr>
-                <th>W A S D or arrows</th>
-                <td>roll the ball</td>
-              </tr>
-              <tr>
-                <th>Space</th>
-                <td>put it back</td>
-              </tr>
-              <tr>
-                <th>R</th>
-                <td>load the scene again</td>
-              </tr>
-              <tr>
-                <th>F</th>
-                <td>fullscreen (Esc leaves it)</td>
-              </tr>
-              <tr>
-                <th>Stats, Settings</th>
-                <td>what each thread is doing; resolution and anti-aliasing</td>
-              </tr>
-            </table>
-            <h3>How it works</h3>
-            <p>
-              Three threads share one block of memory. This page owns the canvas and the keyboard.
-              A C app in a worker runs the game at a fixed 120 steps a second. A Rust WebGPU
-              renderer (<a href="https://scene.awsm.fun" target="_blank" rel="noopener"
-                >AwsmRenderer</a
-              >) in another worker draws it, blending between steps so motion stays smooth at any
-              refresh rate. Nothing that happens every frame goes through postMessage.
-            </p>
-            <h3>Make it yours</h3>
-            <p>
-              Your game lives in three places: <code>app/src/game/</code> (the logic, in C),
-              <code>dom/game.js</code> (keys, HUD text, events) and <code>media/</code> (the
-              scene). Save a C file and the running page swaps the new build in, without a reload.
-            </p>
-            <p class="about-more">
-              The README has the rest. Part of the
-              <a href="https://awsm.fun" target="_blank" rel="noopener">Awsm</a> project.
-            </p>
-          </div>
-
-          <div
-            class="about-panel"
-            role="tabpanel"
-            id="about-panel-stats"
-            aria-labelledby="about-tab-stats"
-            tabindex="0"
-            hidden
-          >
-            <p>
-              The Stats button (bottom left) opens a panel: a frame budget first, then one group
-              per thread. Each group's header shows its main number; click a group to open its
-              breakdown. A breakdown is only measured while its group is open, so the panel costs
-              nothing when it is closed.
-            </p>
-            <p>
-              <span class="about-unit">ms / frame</span> is time per rendered frame.
-              <span class="about-unit">µs / step</span> is time per simulation step (1000 µs =
-              1 ms). <span class="about-unit">/ s</span> is per second.
-            </p>
-
-            <h3>frame budget</h3>
-            <dl>
-              <dt>budget</dt>
-              <dd>
-                The time one display refresh allows: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz. It comes
-                from your display's measured refresh rate.
-              </dd>
-              <dt>headroom</dt>
-              <dd>
-                The budget minus the largest lane below. The GPU and the threads work in parallel,
-                so their times do not add up: each one has to fit the budget on its own. If it
-                reads <code>over by …</code>, that lane cannot keep up with the display.
-              </dd>
-              <dt>the lanes</dt>
-              <dd>
-                One row for the GPU and one per thread: the time it uses per frame, out of the
-                budget. Here: the GPU, the renderer, the app and the page.
-              </dd>
-              <dt>latency (renderer + GPU), reference only</dt>
-              <dd>
-                Roughly how long one frame takes from the renderer starting it to the GPU
-                finishing it. Not what the budget is checked against.
-              </dd>
-            </dl>
-            <p>
-              Missed frames while there is headroom mean something is waiting rather than working,
-              for example the CPU waiting on the GPU.
-            </p>
-
-            <h3>display</h3>
-            <dl>
-              <dt>refresh rate</dt>
-              <dd>How often your display refreshes, as the browser paces this page.</dd>
-              <dt>frames presented</dt>
-              <dd>New frames shown per second (fps). Never more than the refresh rate.</dd>
-              <dt>missed frames</dt>
-              <dd>
-                Refreshes that went by without a new frame. A steady count is visible stutter:
-                lower the resolution or the anti-aliasing in Settings.
-              </dd>
-            </dl>
-
-            <h3 data-lane="gpu">GPU</h3>
-            <dl>
-              <dt>GPU time per frame</dt>
-              <dd>
-                How long the GPU works on a frame, from timestamp queries. Reads
-                <code>n/a</code> where the browser or the GPU does not offer them.
-              </dd>
-              <dt>the rows</dt>
-              <dd>
-                One per render pass. Some GPUs (Apple's) run passes overlapped, so the rows can
-                add up to more than the frame.
-              </dd>
-            </dl>
-
-            <h3 data-lane="renderer">renderer (render worker)</h3>
-            <dl>
-              <dt>the header</dt>
-              <dd>The render thread's CPU time per frame.</dd>
-              <dt>read app state + interpolate</dt>
-              <dd>
-                Reads the two latest simulation steps and blends between them for this frame's
-                exact moment.
-              </dd>
-              <dt>clips + particles</dt>
-              <dd>
-                Plays the scene's own animation (clips, scrolling textures) and moves its
-                particles. Close to nothing for a scene without them.
-              </dd>
-              <dt>update transforms, set camera</dt>
-              <dd>Turns the new poses into world matrices, and sets the view.</dd>
-              <dt>render (encode + submit)</dt>
-              <dd>
-                The renderer's own work, split into <code>prepare</code> (uploading this frame's
-                data to the GPU), <code>passes</code> (encoding each render pass),
-                <code>submit</code> (handing the frame to the GPU) and
-                <code>outside the scopes</code> (the little that is left untimed). The smallest
-                rows are folded into "N more under 1 µs".
-              </dd>
-            </dl>
-
-            <h3 data-lane="sim">app (C, app worker)</h3>
-            <dl>
-              <dt>the header</dt>
-              <dd>CPU time of one fixed simulation step.</dd>
-              <dt>steps</dt>
-              <dd>
-                Steps per second. Fixed (120), whatever the display does; the renderer blends
-                between steps.
-              </dd>
-              <dt>late frames</dt>
-              <dd>
-                Frames drawn before the app had finished the moment they show; such a frame holds
-                the previous pose. The row and the header turn red if it keeps happening.
-              </dd>
-              <dt>read scene, read input, simulate, publish</dt>
-              <dd>The parts of a step, in order.</dd>
-            </dl>
-
-            <h3 data-lane="page">page (main thread)</h3>
-            <dl>
-              <dt>app events + HUD</dt>
-              <dd>
-                The page's own work per frame: the game's events and the HUD. It should stay
-                tiny; the heavy work is in the workers.
-              </dd>
-            </dl>
-          </div>
-        </div>
+      <!-- The HUD, the screens and the touch controls: built by dom/game.js. -->
+      <div id="game"></div>
+      <!-- The stats panel (runtime/kit/stats.js) and the kit's dialogs (runtime/kit/settings.js). -->
+      <div id="kit">
+        <div class="stats" id="stats" hidden></div>
       </div>
     </div>
 
-    <!-- In the static HTML so it shows the moment the page arrives, while the
-         workers are still downloading and compiling. loading.js appends the
-         progress lines, fades it out when the first frames are up, and shows
-         it again while the scene is reloaded. -->
+    <!-- In the static HTML so it shows the moment the page arrives (runtime/loading.js). -->
     <div id="loading">
-      <div class="orb"></div>
-      <div class="title">
-        <div><b>Awsm</b> Renderer</div>
-        <div><b>C</b> App</div>
-        <span class="subtitle">three threads, one shared memory</span>
+      <div class="logo loading-logo">
+        <img class="logo-base" src="assets/logo.webp" alt="Beampop" />
       </div>
-      <div id="loading-log"><div>loading code… (fetching and compiling the wasm modules)</div></div>
+      <div class="loading-foot">
+        <div
+          class="loading-bar"
+          id="loading-bar"
+          role="progressbar"
+          aria-label="Loading"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <i id="loading-line"></i>
+        </div>
+        <span class="loading-word">LOADING</span>
+      </div>
+      <div id="loading-log" hidden></div>
+      <div id="fatal" role="alert" hidden>
+        <h2 class="heading" id="fatal-title"></h2>
+        <p id="fatal-help"></p>
+        <p class="fine" id="fatal-detail"></p>
+      </div>
     </div>
 
     <div id="error" role="alert" hidden>
       <h2>Something went wrong</h2>
+      <p>Reloading the page usually helps.</p>
       <pre id="error-text"></pre>
+      <div class="error-buttons">
+        <button type="button" class="pill" id="error-reload">Reload</button>
+        <button type="button" class="pill quiet" id="error-close">Hide</button>
+      </div>
     </div>
+
+    <!-- The colours of light the buttons and icons are drawn with. -->
+    <svg class="paints" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="beam-line" x1="0" y1="1" x2="1" y2="0.55">
+          <stop offset="0" stop-color="#3ac0ff" />
+          <stop offset="0.16" stop-color="#5a6cff" />
+          <stop offset="0.36" stop-color="#9a4bff" />
+          <stop offset="0.7" stop-color="#d24bff" />
+          <stop offset="1" stop-color="#ff62f2" />
+        </linearGradient>
+        <linearGradient id="octo-line" x1="0" y1="0" x2="0.6" y2="1">
+          <stop offset="0" stop-color="#b04dff" />
+          <stop offset="0.6" stop-color="#7a45e6" />
+          <stop offset="1" stop-color="#3d7bff" />
+        </linearGradient>
+        <linearGradient id="flare-pink">
+          <stop offset="0" stop-color="#d24bff" stop-opacity="0" />
+          <stop offset="0.5" stop-color="#ffb8ff" />
+          <stop offset="1" stop-color="#d24bff" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="flare-blue">
+          <stop offset="0" stop-color="#2a6bff" stop-opacity="0" />
+          <stop offset="0.5" stop-color="#8fdcff" />
+          <stop offset="1" stop-color="#2a6bff" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+    </svg>
   </body>
 </html>

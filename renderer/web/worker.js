@@ -13,6 +13,7 @@
 //     { type: 'resize', width, height }                     →  resize(...)
 //     { type: 'attach', memory, bridgePtr }                 →  attach(...)
 //     { type: 'detach' }                                    →  detach()
+//     { type: 'simple', on }                                →  simple(...)
 //     { type: 'anti-alias', mode }, { type: 'taa-scale', scale },
 //     { type: 'stats-view', … }, { type: 'stats-page', … }  →  kit(message)
 //
@@ -29,19 +30,25 @@
 //     after `renderer.js` has arrived and asked for it;
 //   * the scene bundle (early.js): `scene.toml`, then the pack files it lists
 //     (most of the bytes of a first visit), rather than after the module is
-//     compiled, the GPU device made and the core pipelines started. The Rust
-//     loader takes them from here (`takeEarlyAsset`, renderer/src/early.rs)
-//     instead of fetching them itself; anything not started here, or that
-//     failed here, it fetches as before. Their progress goes to the page as
-//     `{ type: 'download', loaded, total }` (bytes of the packs).
+//     compiled and the shaders started. The Rust loader takes them from here
+//     (`takeEarlyAsset`, renderer/src/early.rs) instead of fetching them
+//     itself; anything not started here, or that failed here, it fetches as
+//     before. Their progress goes to the page as
+//     `{ type: 'download', loaded, total }` (bytes of the packs);
+//   * a tiny WebGL2 context, to ask what the GPU can do: the page has to know
+//     before it hands over the canvas (`probe` in renderer/src/gpu.rs, which
+//     also lets it go). Without one nothing of the bundle is downloaded.
 
 const wasmResponse = fetch(new URL('renderer_bg.wasm', import.meta.url));
 wasmResponse.catch(() => {}); // reported once, by the instantiation below
 const bindings = import('./renderer.js');
+self.glProbe = new OffscreenCanvas(1, 1).getContext('webgl2', { powerPreference: 'high-performance' });
+const able = self.glProbe !== null;
 // Imported like this, not statically: a static import would hold back the wasm
 // download above by a round trip.
 const early = import('./early.js').then(({ prefetchBundle }) =>
     prefetchBundle(new URL('../bundle/', import.meta.url), {
+        able,
         post: (message) => self.postMessage(message),
         warn: (text) => console.warn(text),
     }),
@@ -61,7 +68,7 @@ function dropEarly(reason) {
 }
 self.dropEarlyAssets = dropEarly;
 
-let init, resize, attach, detach, kit;
+let init, resize, attach, detach, kit, simple;
 
 // The page does not wait for the wasm module before it starts sending, so
 // messages can arrive while the module is still downloading and compiling.
@@ -94,6 +101,9 @@ function deliver(message) {
             case 'stats-view':
             case 'stats-page':
                 kit(message);
+                break;
+            case 'simple':
+                simple(message.on);
                 break;
             case 'attach':
                 attach(message.memory, message.bridgePtr);
@@ -138,7 +148,7 @@ self.addEventListener('unhandledrejection', (event) => {
 // The bindings, then the module from the download started above.
 bindings
     .then((module) => {
-        ({ init, resize, attach, detach, kit } = module);
+        ({ init, resize, attach, detach, kit, simple } = module);
         return module.default({ module_or_path: wasmResponse });
     })
     .then(

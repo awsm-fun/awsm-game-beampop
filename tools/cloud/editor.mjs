@@ -76,8 +76,7 @@ async function start() {
   }
   if (!fs.existsSync(CHROME)) fail(`no Chrome at ${CHROME}: this is for a cloud session, after: bash tools/cloud/setup.sh webgpu`);
   const lock = read(path.join(project, 'Cargo.lock')) || read(path.join(project, 'renderer/Cargo.lock'));
-  const version = lock.match(/name = "awsm-renderer-scene"\nversion = "(.+)"/)?.[1];
-  if (!version) fail('no awsm-renderer-scene in Cargo.lock');
+  const version = lock.match(/name = "awsm-renderer-scene"\nversion = "(.+)"/)?.[1] ?? '0.49.2'; // this renderer doesn't use it
   const home = get(version);
 
   clear();

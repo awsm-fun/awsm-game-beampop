@@ -4,7 +4,7 @@
 //
 // The moment the worker starts, `prefetchBundle` fetches `scene.toml`, then
 // the pack blobs it lists (most of a first visit's bytes), while the wasm
-// module downloads and compiles and the GPU device is made. The Rust loader
+// module downloads and compiles. The Rust loader
 // takes them through `take(url)` (worker.js's `self.takeEarlyAsset`,
 // renderer/src/early.rs): a promise of the bytes, or of undefined when this
 // did not start that URL. Each is handed over once; anything not started
@@ -87,13 +87,13 @@ export function downloadProgress(total, post, now = () => performance.now()) {
     return report;
 }
 
-// Starts the bundle's download (once WebGPU has an adapter: a browser that
-// cannot run the renderer must not download the bundle first). `bundleUrl`:
+// Starts the bundle's download, if `able`: a browser that cannot run the
+// renderer must not download the bundle first. `bundleUrl`:
 // a URL ending in `/`. Returns { take(url), clear(reason) }.
 //   post(message)  to the page (the progress)
 //   warn(text)     a console warning
-//   gpu            navigator.gpu (or a stand-in)
-export function prefetchBundle(bundleUrl, { post = () => {}, warn = () => {}, gpu = globalThis.navigator?.gpu, fetchFn = fetch, now } = {}) {
+//   able           whether this browser has WebGL2
+export function prefetchBundle(bundleUrl, { post = () => {}, warn = () => {}, able = true, fetchFn = fetch, now } = {}) {
     const pending = new Map(); // absolute URL → Promise<Uint8Array>
     const abort = typeof AbortController === 'function' ? new AbortController() : null;
     const tomlUrl = new URL('scene.toml', bundleUrl).href;
@@ -125,17 +125,7 @@ export function prefetchBundle(bundleUrl, { post = () => {}, warn = () => {}, gp
             () => {},
         );
     };
-    let started;
-    try {
-        started = Promise.resolve(gpu?.requestAdapter?.() ?? null).then(
-            (adapter) => {
-                if (adapter) start();
-            },
-            () => {},
-        );
-    } catch {
-        started = Promise.resolve();
-    }
+    if (able) start();
     const clear = (reason) => {
         if (cleared) return;
         cleared = true;
@@ -148,16 +138,14 @@ export function prefetchBundle(bundleUrl, { post = () => {}, warn = () => {}, gp
         // A promise of the bytes, or of undefined: nothing started for `url`.
         // A miss on `scene.toml` with downloads waiting means the loader is
         // not after this bundle (another URL): they are dropped.
-        take(url) {
-            return started.then(() => {
-                const bytes = pending.get(url);
-                if (bytes) {
-                    pending.delete(url);
-                    return bytes;
-                }
-                if (url.endsWith('/scene.toml') && pending.size) clear(`the loader asked for ${url}`);
-                return undefined;
-            });
+        async take(url) {
+            const bytes = pending.get(url);
+            if (bytes) {
+                pending.delete(url);
+                return bytes;
+            }
+            if (url.endsWith('/scene.toml') && pending.size) clear(`the loader asked for ${url}`);
+            return undefined;
         },
         clear,
     };

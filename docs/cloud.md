@@ -26,7 +26,7 @@ environment can't start from another container. About every two days the setup r
 | --- | --- | --- |
 | `build` | Task, Trunk, and Rust for wasm | `task build` |
 | `emscripten` | What the templates in C need as well | `emcc --version` |
-| `webgpu` | A Chrome that draws the app without a GPU | `ls /opt/webgpu/chrome` |
+| `webgpu` | A Chrome that draws the app without a GPU, with WebGL2 or WebGPU | `ls /opt/webgpu/chrome` |
 | `blender` | Blender, for `tools/art` | `task art:doctor` says `Blender  tested` |
 
 A part that fails is left out, and the session still starts. To see why it failed, run that part
@@ -56,8 +56,9 @@ one exception is a key that can do little harm, like the one for [live previews]
 What it can't do:
 
 - **Judge speed, smoothness or sound.** That needs a computer with a GPU.
-- **Reach what is open on your computer:** your scene editor, audio editor or Blender window. The
-  audio editor has not been tried there.
+- **Reach what is open on your computer:** your scene editor, audio editor or Blender window. A session
+  can open an audio editor of its own, though: `node tools/cloud/audio.mjs`, with `audio.awsm.fun` under
+  *Allowed domains*.
 - **See what isn't in git,** or keep what it makes. Push what the session needs before it starts, and
   have it push what you want to keep.
 

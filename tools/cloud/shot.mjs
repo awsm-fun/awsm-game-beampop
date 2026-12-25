@@ -1,4 +1,4 @@
-// Pictures of a WebGPU page on a machine with no GPU, where ordinary screenshots
+// Pictures of a WebGL2 or WebGPU page on a machine with no GPU, where ordinary screenshots
 // show a blank canvas. Needs Node 22 and the Chrome that setup.sh makes.
 //
 //   node tools/cloud/shot.mjs http://127.0.0.1:9000 [--out shot.png] [--size 960x540]
@@ -10,7 +10,7 @@
 //           (shot-2.png, shot-3.png, …); can be given several times
 //
 // It finds the canvas in the page or in any worker, and copies the frame out
-// inside WebGPU. Text and menus around the canvas aren't in the picture, so it
+// inside WebGL2 or WebGPU, asking for errors in every frame. Text and menus around the canvas aren't in the picture, so it
 // prints the page's text. Only for pages on this machine: it goes around the proxy.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -64,8 +64,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => quit(1));
 // Runs in the page and in every worker before their own code does.
 function hook() {
   if (self.__shot) return;
-  if (!self.GPUCanvasContext) {
-    // A worker that hasn't started has no WebGPU yet. Its canvas comes in a
+  if (!self.GPUCanvasContext || !self.WebGL2RenderingContext) {
+    // A worker that hasn't started has neither yet. Its canvas comes in a
     // message, so be the first to hear the first one.
     if (!self.document) self.addEventListener('message', hook, { once: true });
     return;
@@ -105,6 +105,34 @@ function hook() {
     if (!queued) { queued = true; queueMicrotask(frame); }
     return result;
   });
+  // WebGL. Here too the picture is gone when the code that drew it returns, so
+  // read it after every call that draws to the canvas.
+  let drawn = null;
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    wrap(WebGL2RenderingContext.prototype, name, (_, go, gl) => {
+      go();
+      if (!drawn) queueMicrotask(frameOfGl);
+      drawn ??= { gl };
+      if (asked && frames + 1 >= asked.at && !gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) drawn.image = readGl(gl);
+    });
+  }
+  function frameOfGl() {
+    const { gl, image } = drawn;
+    drawn = null;
+    if (++frames === 1) say('canvas', `${gl.canvas.width}x${gl.canvas.height}`);
+    if (image) { const { done, failed } = asked; asked = null; png(image).then(done, failed); }
+    for (let error; (error = gl.getError()) && !gl.isContextLost();) say('error', `WebGL error 0x${error.toString(16)}`);
+  }
+  function readGl(gl) {
+    const { width, height } = gl.canvas, row = width * 4, pixels = new Uint8Array(row * height), image = new ImageData(width, height);
+    const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+    // Its first row is the lowest.
+    for (let y = 0; y < height; y++) image.data.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+    return image;
+  }
   function frame() {
     const { width, height } = current.texture, copied = current.copied;
     current = null; area = 0; queued = false;
@@ -127,11 +155,14 @@ function hook() {
       to[p] = from[q + red]; to[p + 1] = from[q + 1]; to[p + 2] = from[q + blue]; to[p + 3] = 255;
     }
     buffer.destroy();
-    const canvas = new OffscreenCanvas(width, height);
+    return png(image);
+  }
+  async function png(image) {
+    const canvas = new OffscreenCanvas(image.width, image.height);
     canvas.getContext('2d', { willReadFrequently: true }).putImageData(image, 0, 0);
-    const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
     let text = '';
-    for (let at = 0; at < png.length; at += 32768) text += String.fromCharCode(...png.subarray(at, at + 32768));
+    for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768));
     return btoa(text);
   }
   self.__shot = (later) => new Promise((done, failed) => { asked = { at: frames + later, done, failed }; });
@@ -172,7 +203,7 @@ function hear({ data }) {
     if (words[0] !== 'webgpu-shot') { if (['warning', 'error'].includes(params.type)) log(`console ${params.type}:`, words.join(' ')); return; }
     const [, kind, value] = words;
     if (kind === 'textures') textures = Math.max(textures, Number(value));
-    if (kind === 'error' && !errors.has(value)) { errors.add(value); log('WebGPU', value); }
+    if (kind === 'error' && !errors.has(value)) { errors.add(value); log('GPU', value); }
     if (kind === 'canvas') { drawer = { session: sessionId }; log(`first frame, ${value}, drawn by ${sessionId ? 'a worker' : 'the page'}`); }
   }
 }
@@ -223,7 +254,7 @@ try {
     log(file);
   }
   await pageText();
-  log(`WebGPU errors: ${errors.size}, sampled textures per stage: ${textures}`);
+  log(`GPU errors: ${errors.size}${textures ? `, sampled textures per stage: ${textures}` : ''}`);
   await quit(errors.size ? 1 : 0);
 } catch (error) {
   log('✗', error.message);

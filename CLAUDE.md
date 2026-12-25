@@ -7,18 +7,17 @@ Read it first.
 
 | | |
 | --- | --- |
-| What it is | A small app on three threads: a C app has the logic, a Rust worker draws with WebGPU, a plain JavaScript page has the canvas and keys |
-| Your code | `app/src/game/` (C), `dom/game.js`. `app/src/runtime/`, `dom/runtime/` and `renderer/` run it and rarely change |
+| What it is | Beampop, a 3D arcade game on three threads: C has the rules, a Rust worker draws with WebGL2, a plain JavaScript page has the menus and input |
+| Your code | `app/src/game/` (rules, C), `renderer/src/stage/` (the look, Rust and GLSL), `dom/game.js` and `dom/ui/` (the page). `app/src/runtime/`, `dom/runtime/` and the rest of `renderer/` run it and rarely change |
 | Run it | `task dev OPEN=`, then http://127.0.0.1:8000. It rebuilds on save, and `OPEN=` keeps it from opening a window |
 | Check it | `task check`: everything CI runs |
 | Release build | `task build` writes `dist/`: the page, `app/`, `renderer/`, `bundle/`. `task serve OPEN=` builds and serves it |
-| Scene | `media/live/bundle/scene.toml`, written by hand: it is its own original. Replace the folder with an export once you use the scene editor |
-| Names the code looks up | `GAME_OBJECTS` in `app/src/game/game.c`: `Ball`, `Ground` |
-| Sound | None yet |
+| Scene | `media/live/bundle/scene.toml`, written by hand: it is its own original. It holds the arena's size, the camera and empty nodes; the stage makes the meshes. Textures come from `tools/textures.py` |
+| Names the code looks up | `GAME_OBJECTS` in `app/src/game/game.c`: `Ball 00` to `Ball 31`, `Pole`, `Stage`, `Camera`, `Arena` |
+| The rules | [docs/design.md](docs/design.md), with the tables the three parts share |
+| Sound | Two audio editor projects, `media/live/audio/effects/` and `media/live/audio/music/`. The mix is `dom/audio/mix.js`. What each sound is for: [docs/sound.md](docs/sound.md) |
 | The look | [docs/look.md](docs/look.md) |
-| `main` | Every push to it is published on GitHub Pages at once |
-
-(This began as a template. When it becomes your project, make this table say so.)
+| Publishing | Nothing is published from this repo yet. The game will be deployed to awsm.fun |
 
 ## Who does what
 
@@ -74,7 +73,7 @@ all. Read what you publish.
 
 ## Only when the maintainer has said so
 
-- Merging to `main`, or publishing in any other way.
+- Merging to `main`, or publishing anywhere.
 - Anything that costs money, or creates accounts or services.
 - Deleting anything in `media/original/` that you didn't make, or replacing the only copy of it.
   Saving a project in its editor, and working in your own art run, is fine.

@@ -56,7 +56,9 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: renderer
+          workspaces: |
+            renderer
+            audio
           cache-on-failure: true
 
       # The app: a clean configure, build and test of both presets (the tests
@@ -66,7 +68,7 @@ jobs:
       - name: Check
         run: task check
 
-  # What deploy.yml does on `main`, so that it can't break there first.
+  # The release build, which `task check` doesn't cover.
   build:
     name: build
     if: github.event_name == 'pull_request'

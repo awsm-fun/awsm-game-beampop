@@ -1,270 +1,342 @@
-// YOUR GAME: start here
-//
-// test_game.c — tests for the game, with no browser: this file plays the page
-// and the renderer by writing the records they would write into the bridge
-// rings, runs the runtime's steps, then reads back what was published. It is
-// also a worked example of how to test your own game.
+// test_game.c — the scene, the input, the phases of a run, and what the page
+// is told.
 
-#include <math.h>
-#include <stdatomic.h>
-#include <stdint.h>
+#include "game/harness.h"
 
-#include "game/game.h"
-#include "runtime/bridge.h"
-#include "runtime/check.h"
-#include "runtime/math3d.h"
-#include "runtime/runtime.h"
+static harness h;
 
-constexpr float DT = 1.0f / (float)APP_STEP_HZ;
+static void test_scene(void) {
+    h = (harness){.bridge = bridge_create((float)APP_STEP_HZ)};
+    runtime_init(&h.runtime, h.bridge);
+    h.game = &h.runtime.game;
+    // Options may come before the scene; asking to start then does nothing.
+    harness_action(&h, GAME_ACTION_ASPECT, 2.0f);
+    harness_action(&h, GAME_ACTION_START, 1.0f);
+    harness_step(&h);
+    CHECK(harness_pose(&h, GAME_OBJ_POLE).flags == 0);
 
-// ── Stand-ins for the other two threads ────────────────────────────────────
-
-static void push(bridge_header *bridge, int ring, const bridge_record *rec) {
-    (void)bridge_ring_push(bridge_get_ring(bridge, ring), rec);
-}
-
-static void send_node(bridge_header *bridge, const char *name, vec3 position, vec3 scale) {
-    bridge_record rec = {.type = BRIDGE_SCENE_NODE};
-    rec.u[0] = bridge_hash(name);
-    rec.f[1] = position.x;
-    rec.f[2] = position.y;
-    rec.f[3] = position.z;
-    rec.f[7] = 1.0f; // identity rotation (x, y, z, w in f[4..7])
-    rec.f[8] = scale.x;
-    rec.f[9] = scale.y;
-    rec.f[10] = scale.z;
-    push(bridge, BRIDGE_RING_RENDERER_TO_APP, &rec);
-}
-
-// The renderer's part: describe a scene like media/live/bundle/scene.toml (a ball
-// of diameter 1 resting on a 12 × 12 m ground). `used`: a previous app
-// instance has been attached to it (BRIDGE_SCENE_BEGIN, u[0]).
-static void send_scene(bridge_header *bridge, bool used) {
-    bridge_record begin = {.type = BRIDGE_SCENE_BEGIN};
-    begin.u[0] = used ? 1u : 0u;
-    push(bridge, BRIDGE_RING_RENDERER_TO_APP, &begin);
-    send_node(bridge, "Ground", (vec3){0.0f, 0.0f, 0.0f}, (vec3){12.0f, 1.0f, 12.0f});
-    send_node(bridge, "Ball", (vec3){0.0f, 0.5f, 0.0f}, (vec3){1.0f, 1.0f, 1.0f});
-    send_node(bridge, "Something Else", (vec3){9.0f, 9.0f, 9.0f}, (vec3){1.0f, 1.0f, 1.0f});
-    push(bridge, BRIDGE_RING_RENDERER_TO_APP, &(bridge_record){.type = BRIDGE_SCENE_READY});
-}
-
-// The page's part: a key going down or up.
-static void send_key(bridge_header *bridge, uint32_t key, bool down) {
-    bridge_record rec = {.type = BRIDGE_EV_KEY};
-    rec.u[0] = key;
-    rec.u[1] = down ? 1u : 0u;
-    push(bridge, BRIDGE_RING_DOM_TO_APP, &rec);
-}
-
-// Finds the next app → dom event with id `event`, discarding everything
-// before it. Returns false if there is none.
-static bool next_event(bridge_header *bridge, uint32_t event) {
-    bridge_record rec;
-    while (bridge_ring_pop(bridge_get_ring(bridge, BRIDGE_RING_APP_TO_DOM), &rec)) {
-        if (rec.type == BRIDGE_APP_EVENT && rec.u[0] == event) {
-            return true;
-        }
+    harness_send_scene(&h, false);
+    harness_step(&h);
+    CHECK(h.runtime.scene_ready);
+    CHECK(h.binds == GAME_OBJ_COUNT - 1); // all but the arena, which is only read
+    for (uint32_t i = 0; i < GAME_OBJ_COUNT; ++i) {
+        CHECK(runtime_get_object(&h.runtime, i)->found); // every name matched
     }
-    return false;
-}
+    CHECK(h.game->phase == GAME_PHASE_TITLE);
+    CHECK_NEAR(h.game->aspect, 2.0f, 1e-6f);
+    CHECK_NEAR(h.game->arena.y, 6.5f, 1e-6f);
+    CHECK(h.events[GAME_EVENT_PHASE] == 1);
+    CHECK(harness_pose(&h, 0).scale == 0.0f); // no ball yet
 
-// The ball's pose in the newest published snapshot, read as the renderer
-// would find it: step N is in ring entry N & (count - 1).
-static bridge_pose published_ball(bridge_header *bridge) {
-    uint32_t step = atomic_load(&bridge->latest_step);
-    uint32_t index = step & (bridge->snapshot_count - 1u);
-    bridge_snapshot_header *snapshot =
-        (bridge_snapshot_header *)(void *)((unsigned char *)bridge + bridge->snapshot_offset +
-                                           index * bridge->snapshot_stride);
-    CHECK(snapshot->step == step);
-    CHECK(atomic_load(&snapshot->version) % 2 == 0); // stable
-    return bridge_snapshot_poses(snapshot)[GAME_OBJ_BALL];
-}
-
-static void run_steps(runtime_state *runtime, int count) {
-    for (int i = 0; i < count; ++i) {
-        runtime_step(runtime, DT, 0);
-    }
-}
-
-// ── Tests ──────────────────────────────────────────────────────────────────
-
-static void test_scene_binds_the_ball(void) {
-    bridge_header *bridge = bridge_create((float)APP_STEP_HZ);
-    runtime_state runtime;
-    runtime_init(&runtime, bridge);
-
-    // Before the scene is described, steps are published but nothing is posed.
-    run_steps(&runtime, 1);
-    CHECK(atomic_load(&bridge->latest_step) == 1);
-    CHECK(published_ball(bridge).flags == 0);
-
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-    CHECK(runtime.scene_ready);
-    CHECK(runtime_get_object(&runtime, GAME_OBJ_BALL)->found);
-    CHECK(runtime_get_object(&runtime, GAME_OBJ_GROUND)->found);
-
-    // Exactly one BIND: the ball's slot to the node named "Ball". The ground
-    // is only read, never driven.
-    bridge_ring *commands = bridge_get_ring(bridge, BRIDGE_RING_APP_TO_RENDERER);
-    bridge_record rec;
-    CHECK(bridge_ring_pop(commands, &rec));
-    CHECK(rec.type == BRIDGE_CMD_BIND);
-    CHECK(rec.u[0] == GAME_OBJ_BALL);
-    CHECK(rec.u[1] == bridge_hash("Ball"));
-    CHECK(!bridge_ring_pop(commands, &rec));
-
-    // The ball is published where the scene has it.
-    bridge_pose pose = published_ball(bridge);
-    CHECK(pose.flags == BRIDGE_POSE_ACTIVE);
-    CHECK_NEAR(pose.position[1], 0.5f, 1e-6f);
-    CHECK_NEAR(pose.rotation[3], 1.0f, 1e-6f);
-
-    bridge_destroy(bridge);
-}
-
-static void test_keys_move_the_ball(void) {
-    bridge_header *bridge = bridge_create((float)APP_STEP_HZ);
-    runtime_state runtime;
-    runtime_init(&runtime, bridge);
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-
-    // Hold D for one second: the ball rolls right at 4 m/s, whatever the step rate.
-    send_key(bridge, BRIDGE_KEY_D, true);
-    run_steps(&runtime, APP_STEP_HZ);
-    bridge_pose pose = published_ball(bridge);
-    CHECK_NEAR(pose.position[0], 4.0f, 1e-3f);
-    CHECK_NEAR(pose.position[2], 0.0f, 1e-6f);
-    // It rolled, so it is no longer in its authored orientation, and the
-    // quaternion is still unit length.
-    CHECK(fabsf(pose.rotation[3]) < 0.999f);
-    float length = sqrtf(pose.rotation[0] * pose.rotation[0] + pose.rotation[1] * pose.rotation[1] +
-                         pose.rotation[2] * pose.rotation[2] + pose.rotation[3] * pose.rotation[3]);
-    CHECK_NEAR(length, 1.0f, 1e-4f);
-
-    // Released: it stays put.
-    send_key(bridge, BRIDGE_KEY_D, false);
-    run_steps(&runtime, 10);
-    CHECK_NEAR(published_ball(bridge).position[0], pose.position[0], 1e-6f);
-
-    // A tap that is over before the next step still moves it, for one step.
-    send_key(bridge, BRIDGE_KEY_A, true);
-    send_key(bridge, BRIDGE_KEY_A, false);
-    run_steps(&runtime, 10);
-    CHECK_NEAR(published_ball(bridge).position[0], pose.position[0] - 4.0f * DT, 1e-5f);
-    pose = published_ball(bridge);
-
-    // A diagonal is no faster than a straight line.
-    send_key(bridge, BRIDGE_KEY_W, true);
-    send_key(bridge, BRIDGE_KEY_LEFT, true);
-    run_steps(&runtime, APP_STEP_HZ / 2);
-    bridge_pose diagonal = published_ball(bridge);
-    float dx = diagonal.position[0] - pose.position[0];
-    float dz = diagonal.position[2] - pose.position[2];
-    CHECK(dx < 0.0f && dz < 0.0f); // left, and away from the camera
-    CHECK_NEAR(sqrtf(dx * dx + dz * dz), 2.0f, 1e-3f);
-
-    bridge_destroy(bridge);
-}
-
-static void test_edge_and_reset(void) {
-    bridge_header *bridge = bridge_create((float)APP_STEP_HZ);
-    runtime_state runtime;
-    runtime_init(&runtime, bridge);
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-
-    // Hold D for longer than it takes to cross the ground: the ball stops
-    // with its edge on the ground's edge (6 m - 0.5 m radius), and the page
-    // is told once.
-    send_key(bridge, BRIDGE_KEY_D, true);
-    run_steps(&runtime, 3 * APP_STEP_HZ);
-    CHECK_NEAR(published_ball(bridge).position[0], 5.5f, 1e-4f);
-    CHECK(next_event(bridge, GAME_EVENT_EDGE));
-    CHECK(!next_event(bridge, GAME_EVENT_EDGE));
-    send_key(bridge, BRIDGE_KEY_D, false);
-
-    // Space puts it back, flagged as a teleport for exactly one step.
-    send_key(bridge, BRIDGE_KEY_SPACE, true);
-    run_steps(&runtime, 1);
-    bridge_pose pose = published_ball(bridge);
-    CHECK_NEAR(pose.position[0], 0.0f, 1e-6f);
-    CHECK(pose.flags == (BRIDGE_POSE_ACTIVE | BRIDGE_POSE_TELEPORT));
-    CHECK(next_event(bridge, GAME_EVENT_RESET));
-    run_steps(&runtime, 1);
-    CHECK(published_ball(bridge).flags == BRIDGE_POSE_ACTIVE);
-
-    bridge_destroy(bridge);
-}
-
-// The next app → renderer command, or 0 if there is none.
-static uint32_t next_command(bridge_header *bridge) {
-    bridge_record rec;
-    return bridge_ring_pop(bridge_get_ring(bridge, BRIDGE_RING_APP_TO_RENDERER), &rec) ? rec.type
-                                                                                       : 0;
-}
-
-static void test_scene_reload(void) {
-    bridge_header *bridge = bridge_create((float)APP_STEP_HZ);
-    runtime_state runtime;
-    runtime_init(&runtime, bridge);
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-    CHECK(next_command(bridge) == BRIDGE_CMD_BIND);
-
-    // Roll away, then R: one RELOAD_SCENE goes out and the world stops.
-    send_key(bridge, BRIDGE_KEY_D, true);
-    run_steps(&runtime, APP_STEP_HZ / 2);
-    send_key(bridge, BRIDGE_KEY_R, true);
-    send_key(bridge, BRIDGE_KEY_R, false);
-    run_steps(&runtime, 5);
-    CHECK(next_command(bridge) == BRIDGE_CMD_RELOAD_SCENE);
-    CHECK(next_command(bridge) == 0);
-    CHECK(!runtime.scene_ready);
-    CHECK(published_ball(bridge).flags == 0); // nothing is posed meanwhile
-
-    // The renderer describes the fresh scene: bound again, and the ball is
-    // back where the scene has it although D is still held.
-    send_key(bridge, BRIDGE_KEY_D, false);
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-    CHECK(runtime.scene_ready);
-    CHECK(next_command(bridge) == BRIDGE_CMD_BIND);
-    CHECK_NEAR(published_ball(bridge).position[0], 0.0f, 1e-6f);
-
-    bridge_destroy(bridge);
+    // A scene that starts over keeps the options.
+    harness_action(&h, GAME_ACTION_SHAKE, 0.25f);
+    harness_play(&h, 3);
+    harness_send_scene(&h, false);
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_TITLE);
+    CHECK_NEAR(h.game->aspect, 2.0f, 1e-6f);
+    CHECK_NEAR(h.game->shake, 0.25f, 1e-6f);
+    harness_close(&h);
 }
 
 static void test_hot_swap(void) {
-    // A new app instance attaches to a scene a previous instance has used.
-    bridge_header *bridge = bridge_create((float)APP_STEP_HZ);
-    runtime_state runtime;
-    runtime_init(&runtime, bridge);
-    send_scene(bridge, true);
-    run_steps(&runtime, 1);
-#if GAME_RELOAD_SCENE_ON_HOT_SWAP
+    h = (harness){.bridge = bridge_create((float)APP_STEP_HZ)};
+    runtime_init(&h.runtime, h.bridge);
+    h.game = &h.runtime.game;
+    harness_send_scene(&h, true);
+    harness_step(&h);
     // It does not take the scene over; it asks for a clean one, once.
-    CHECK(!runtime.scene_ready);
-    CHECK(next_command(bridge) == BRIDGE_CMD_RELOAD_SCENE);
-    CHECK(next_command(bridge) == 0);
-    send_scene(bridge, false);
-    run_steps(&runtime, 1);
-#endif
-    CHECK(runtime.scene_ready);
-    CHECK(next_command(bridge) == BRIDGE_CMD_BIND);
-    CHECK(next_command(bridge) == 0);
+    CHECK(!h.runtime.scene_ready);
+    CHECK(h.reloads == 1);
+    harness_send_scene(&h, false);
+    harness_step(&h);
+    CHECK(h.runtime.scene_ready);
+    CHECK(h.reloads == 1);
+    harness_close(&h);
+}
 
-    bridge_destroy(bridge);
+static void test_title(void) {
+    harness_open(&h);
+    harness_run(&h, 60.0f);
+    // It is alive: balls bounce, the pole moves, fires and pops something.
+    CHECK(h.game->phase == GAME_PHASE_TITLE);
+    CHECK(harness_balls(&h) >= 4);
+    CHECK(h.fx[GAME_FX_FIRE] > 5);
+    CHECK(h.fx[GAME_FX_POP] > 3);
+    // But nothing counts, and the page hears nothing of it.
+    CHECK(h.game->score == 0 && h.game->hearts == HEARTS_MAX && h.game->moves == 0);
+    CHECK(h.fx[GAME_FX_HURT] == 0);
+    for (int i = GAME_EVENT_POP; i < EVENT_IDS; ++i) {
+        CHECK(h.events[i] == 0);
+    }
+    harness_close(&h);
+}
+
+static void test_moving(void) {
+    harness_stage(&h);
+    harness_run(&h, 2.0f); // the camera arrives
+    float yaw = h.game->camera.look_yaw;
+    CHECK(yaw < -0.2f); // from the front left
+
+    // W goes away from the camera, up to 7.5 m/s after a short start.
+    harness_key(&h, BRIDGE_KEY_W, true);
+    harness_run(&h, 0.5f);
+    vec3 at = h.game->pole.position;
+    float length = sqrtf(at.x * at.x + at.z * at.z);
+    CHECK_NEAR(length, POLE_SPEED * (0.5f - POLE_ACCEL_TIME * 0.5f), 0.05f);
+    CHECK_NEAR(at.x / length, -sinf(yaw), 1e-3f);
+    CHECK_NEAR(at.z / length, -cosf(yaw), 1e-3f);
+    harness_key(&h, BRIDGE_KEY_W, false);
+    harness_run(&h, 0.3f);
+    CHECK_NEAR(h.game->pole.velocity.x, 0.0f, 1e-4f);
+
+    // Two keys are no faster than one, half a stick is slower.
+    harness_key(&h, BRIDGE_KEY_S, true);
+    harness_key(&h, BRIDGE_KEY_LEFT, true);
+    harness_run(&h, 0.3f);
+    CHECK_NEAR(vec3_length(h.game->pole.velocity), POLE_SPEED, 1e-2f);
+    harness_key(&h, BRIDGE_KEY_S, false);
+    harness_key(&h, BRIDGE_KEY_LEFT, false);
+    h.game->pole.position = (vec3){0.0f, 0.0f, 0.0f};
+    harness_stick(&h, 0.5f, 0.0f);
+    harness_run(&h, 0.3f);
+    float slow = vec3_length(h.game->pole.velocity);
+    CHECK(slow > 1.0f && slow < 0.6f * POLE_SPEED);
+
+    // The walls hold, and the pole faces the camera.
+    harness_stick(&h, 1.0f, 1.0f);
+    harness_run(&h, 4.0f);
+    CHECK(fabsf(h.game->pole.position.x) <= 8.0f - POLE_MARGIN + 1e-4f);
+    CHECK(fabsf(h.game->pole.position.z) <= 5.0f - POLE_MARGIN + 1e-4f);
+    vec3 pole = h.game->pole.position;
+    vec3 eye = h.game->camera.position;
+    CHECK_NEAR(h.game->pole.yaw, atan2f(eye.x - pole.x, eye.z - pole.z), 0.02f);
+    harness_close(&h);
+}
+
+// A press sends the carriage to the other end, always.
+static void test_sending_the_carriage(void) {
+    harness_stage(&h);
+    const game_pole *pole = &h.game->pole;
+    CHECK(pole->state == POLE_LOW);
+    // In the very step it arrives in, however short it was.
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_step(&h);
+    CHECK(h.fx[GAME_FX_FIRE] == 1);
+    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], 1.0f, 0.0f);
+    CHECK(pole->state == POLE_RISING && pole->carriage > CARRIAGE_LOW);
+    float way = (CARRIAGE_HIGH - CARRIAGE_LOW) / CARRIAGE_SPEED;
+    harness_run(&h, way);
+    CHECK(pole->state == POLE_HIGH && pole->carriage == CARRIAGE_HIGH);
+    CHECK(h.fx[GAME_FX_STOP] == 1);
+    harness_run(&h, 3.0f); // and there it stays
+    CHECK(pole->state == POLE_HIGH);
+
+    // Holding on makes no difference.
+    harness_key(&h, BRIDGE_KEY_SPACE, true);
+    harness_step(&h);
+    CHECK(pole->state == POLE_FALLING);
+    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], -1.0f, 0.0f);
+    harness_run(&h, 3.0f);
+    CHECK(pole->state == POLE_LOW && pole->carriage == CARRIAGE_LOW);
+    harness_key(&h, BRIDGE_KEY_SPACE, false);
+    harness_run(&h, 1.0f);
+    CHECK(pole->state == POLE_LOW);
+    CHECK(h.fx[GAME_FX_FIRE] == 2);
+
+    // On its way it turns around, as often as you like.
+    harness_action(&h, GAME_ACTION_FIRE, 1.0f); // the button does the same
+    harness_action(&h, GAME_ACTION_FIRE, 0.0f);
+    harness_run(&h, way * 0.5f);
+    float reached = pole->carriage;
+    CHECK(pole->state == POLE_RISING);
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_step(&h);
+    CHECK(pole->state == POLE_FALLING && pole->carriage < reached);
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_step(&h);
+    CHECK(pole->state == POLE_RISING);
+    CHECK(h.fx[GAME_FX_FIRE] == 5);
+    CHECK(h.game->moves == 5);
+    harness_close(&h);
+}
+
+// It stays where it is from one wave to the next.
+static void test_carriage_between_waves(void) {
+    harness_open(&h);
+    harness_play(&h, 1);
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_run(&h, 0.4f);
+    h.game->hearts = 1;
+    harness_clear(&h);
+    harness_run(&h, CLEARED_TIME + 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 2);
+    CHECK(h.game->pole.state == POLE_HIGH);
+    CHECK(h.game->hearts == 2); // and a heart comes back
+    harness_action(&h, GAME_ACTION_START, 1.0f);
+    harness_step(&h);
+    CHECK(h.game->pole.state == POLE_LOW);
+    harness_close(&h);
+}
+
+// Slow motion is for the world, never for the player.
+static void test_slow_motion_spares_the_pole(void) {
+    harness_stage(&h);
+    h.game->slow_left = 1.0f;
+    h.game->slow_scale = 0.1f;
+    float from = h.game->pole.position.x;
+    float from_z = h.game->pole.position.z;
+    harness_stick(&h, 1.0f, 0.0f);
+    harness_run(&h, 0.2f);
+    float way = hypotf(h.game->pole.position.x - from, h.game->pole.position.z - from_z);
+    CHECK(way > 0.8f * 0.2f * POLE_SPEED);
+    harness_close(&h);
+}
+
+static void test_a_press_starts_the_wave(void) {
+    harness_open(&h);
+    harness_action(&h, GAME_ACTION_START, 1.0f);
+    harness_run(&h, READY_LEAST + 0.1f);
+    CHECK(h.game->phase == GAME_PHASE_READY);
+    harness_tap(&h, BRIDGE_KEY_SPACE);
+    harness_run(&h, 0.05f);
+    CHECK(h.game->phase == GAME_PHASE_PLAYING);
+    CHECK(h.game->pole.state == POLE_RISING);
+    harness_close(&h);
+}
+
+static void test_pause(void) {
+    harness_open(&h);
+    harness_play(&h, 3);
+    harness_run(&h, 1.0f);
+    harness_forget(&h);
+    harness_tap(&h, BRIDGE_KEY_ESCAPE);
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_PAUSED);
+    CHECK_NEAR(h.event[GAME_EVENT_PHASE].f[4], (float)GAME_PHASE_PAUSED, 0.0f);
+    bridge_pose ball = harness_pose(&h, 0);
+    float left = h.game->time_left;
+    harness_key(&h, BRIDGE_KEY_D, true);
+    harness_key(&h, BRIDGE_KEY_SPACE, true);
+    harness_run(&h, 2.0f);
+    bridge_pose later = harness_pose(&h, 0);
+    CHECK(later.position[0] == ball.position[0] && later.position[1] == ball.position[1]);
+    CHECK(h.game->time_left == left);
+    CHECK(h.game->pole.state == POLE_LOW);
+    harness_key(&h, BRIDGE_KEY_SPACE, false);
+    harness_action(&h, GAME_ACTION_PAUSE, 0.0f);
+    harness_run(&h, 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_PLAYING);
+    CHECK(h.game->moves == 0); // the press in the menu was not for the pole
+    CHECK(h.game->time_left < left);
+
+    harness_action(&h, GAME_ACTION_QUIT, 0.0f);
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_TITLE);
+    harness_tap(&h, BRIDGE_KEY_ESCAPE); // nothing to pause there
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_TITLE);
+    harness_close(&h);
+}
+
+static void test_wave_cleared(void) {
+    harness_open(&h);
+    harness_play(&h, 1);
+    CHECK_NEAR(h.game->time_left, 60.0f, 0.1f);
+    CHECK(h.events[GAME_EVENT_JOINED] == 1);
+    harness_clear(&h);
+    h.game->time_left = 40.5f;
+    int score = h.game->score;
+    harness_forget(&h);
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_CLEARED);
+    CHECK(h.game->score == score + 40 * 20 + 1000);
+    CHECK_NEAR(h.event[GAME_EVENT_CLEARED].f[5], 800.0f, 0.0f);
+    CHECK_NEAR(h.event[GAME_EVENT_CLEARED].f[6], 1000.0f, 0.0f);
+    harness_run(&h, CLEARED_TIME + 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 2);
+    harness_run(&h, READY_TIME);
+
+    // Not without a scratch: no bonus for it.
+    CHECK(h.game->phase == GAME_PHASE_PLAYING);
+    harness_clear(&h);
+    h.game->untouched = false;
+    harness_step(&h);
+    CHECK_NEAR(h.event[GAME_EVENT_CLEARED].f[6], 0.0f, 0.0f);
+    harness_close(&h);
+}
+
+static void test_harmless_balls_dont_hold_up_a_wave(void) {
+    harness_open(&h);
+    harness_play(&h, 1);
+    harness_clear(&h);
+    (void)harness_ball(&h, BALL_VOLT, BALL_M, (vec3){5.0f, 2.0f, 0.0f});
+    (void)harness_ball(&h, BALL_HEART, BALL_M, (vec3){-5.0f, 2.0f, 0.0f});
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_CLEARED);
+    harness_close(&h);
+}
+
+static void test_time_up(void) {
+    harness_stage(&h);
+    h.game->time_left = 0.01f;
+    harness_run(&h, 0.1f);
+    CHECK(h.game->hearts == HEARTS_MAX - 1);
+    CHECK_NEAR(h.event[GAME_EVENT_HURT].f[5], 1.0f, 0.0f); // why: the time
+    CHECK(h.game->time_left > EXTRA_TIME - 0.5f && h.game->time_left <= EXTRA_TIME);
+    CHECK(h.game->phase == GAME_PHASE_PLAYING);
+
+    h.game->hearts = 1;
+    h.game->time_left = 0.01f;
+    harness_run(&h, 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_OVER);
+    CHECK(h.events[GAME_EVENT_RESULT] == 1);
+    CHECK_NEAR(h.event[GAME_EVENT_RESULT].f[11], 0.0f, 0.0f); // not won
+    CHECK(h.fx[GAME_FX_GAME_OVER] == 1);
+    harness_close(&h);
+}
+
+static void test_winning_and_going_on(void) {
+    harness_open(&h);
+    harness_play(&h, 5);
+    harness_clear(&h);
+    harness_run(&h, CLEARED_TIME + 0.5f);
+    CHECK(h.game->phase == GAME_PHASE_WON);
+    CHECK(h.events[GAME_EVENT_RESULT] == 1);
+    CHECK_NEAR(h.event[GAME_EVENT_RESULT].f[11], 1.0f, 0.0f);
+    int score = h.game->score;
+    harness_action(&h, GAME_ACTION_CONTINUE, 0.0f);
+    harness_run(&h, 0.2f);
+    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 6);
+    CHECK(h.game->score == score);
+    CHECK_NEAR(h.event[GAME_EVENT_HUD].f[7], 0.0f, 0.0f); // without end
+    harness_close(&h);
+}
+
+static void test_hud_is_not_a_flood(void) {
+    harness_open(&h);
+    harness_play(&h, 3);
+    harness_forget(&h);
+    harness_run(&h, 5.0f);
+    CHECK(h.events[GAME_EVENT_HUD] >= 45 && h.events[GAME_EVENT_HUD] <= 100);
+    CHECK_NEAR(h.event[GAME_EVENT_HUD].f[11], -1.0f, 0.0f); // no boss
+    harness_close(&h);
 }
 
 int main(void) {
-    test_scene_binds_the_ball();
-    test_keys_move_the_ball();
-    test_edge_and_reset();
-    test_scene_reload();
+    test_scene();
     test_hot_swap();
+    test_title();
+    test_moving();
+    test_sending_the_carriage();
+    test_carriage_between_waves();
+    test_slow_motion_spares_the_pole();
+    test_a_press_starts_the_wave();
+    test_pause();
+    test_wave_cleared();
+    test_harmless_balls_dont_hold_up_a_wave();
+    test_time_up();
+    test_winning_and_going_on();
+    test_hud_is_not_a_flood();
     return check_report();
 }

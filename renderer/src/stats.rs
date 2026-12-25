@@ -28,19 +28,15 @@ pub enum Phase {
     /// Everything up to the transforms being written: waking the app, the
     /// event rings, sampling and interpolating its snapshots.
     ReadApp,
-    /// The scene's own motion: its clips, texture UV flows and particles.
-    Animate,
-    UpdateTransforms,
-    SetCamera,
-    /// `AwsmRenderer::render`: encoding every pass and submitting.
+    /// The stage: where everything is and how it looks.
+    Stage,
+    /// Encoding every pass and submitting.
     Render,
 }
 
-const PHASE_NAMES: [&str; 5] = [
+const PHASE_NAMES: [&str; 3] = [
     "read app state + interpolate",
-    "clips + particles",
-    "update transforms",
-    "set camera",
+    "stage",
     "render (encode + submit)",
 ];
 

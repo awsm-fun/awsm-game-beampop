@@ -5,12 +5,12 @@
 //! * the page (`dom/`, JavaScript) owns the DOM and the input;
 //! * the app (`app/`, C) owns all state and logic, and publishes what the
 //!   world looks like after every fixed simulation step;
-//! * this crate draws it, with `awsm-renderer`, on an `OffscreenCanvas`.
+//! * this crate draws it, with WebGL2, on an `OffscreenCanvas`.
 //!
 //! The renderer holds no application state of its own. At the start of each
 //! frame it stores the frame's time in the shared "bridge block" and wakes the
-//! app, which runs the fixed steps that time pays for. Then it copies the two
-//! published steps around one step before the PREVIOUS frame's time,
+//! app, which runs the fixed steps that time pays for, and waits for them. Then it copies the two
+//! published steps around one step before this frame's time,
 //! interpolates between them, moves the scene nodes the app has bound to pose
 //! slots, and draws (Fix Your Timestep, across two threads; see "Frame
 //! pacing" in `app/src/runtime/bridge.h`).
@@ -22,20 +22,22 @@
 //! # Map
 //!
 //! * [`bridge`] — the wire format; the only module that knows the layout.
-//! * [`render`] — start-up, the frame loop, attach / detach, reloading the
-//!   scene.
+//! * [`render`] — start-up, the frame loop, attach / detach.
 //! * [`scene`] — loading the scene, its named nodes and its camera.
 //! * [`slots`] — which scene node each pose slot drives (`CMD_BIND`).
+//! * [`gpu`] — the WebGL2 context, buffers and programs.
+//! * [`draw`] — the passes of a frame: the scene, bloom, the screen.
+//! * [`timing`] — how long those take.
+//! * [`stage`] — the game's look: its meshes, materials and effects.
 //! * [`camera`] — the view, taken from the scene's camera node.
 //! * [`stats`] — the stats panel's frame phases and the C app's group.
 //! * [`page`] — messages to the page.
 //!
 //! Besides drawing, it measures for the page's stats panel and posts it a
 //! report about once a second, applies the page's Settings (resolution
-//! arrives as an ordinary `resize`, anti-aliasing as `anti-alias`), and
-//! reloads the scene when the app sends `CMD_RELOAD_SCENE`, on the same GPU
-//! device. The Settings and the stats are the shared awsm-renderer-kit
-//! (`awsm-renderer-settings`, `awsm-renderer-stats`; the page runs its JS
+//! arrives as an ordinary `resize`, anti-aliasing as `anti-alias`). The Settings
+//! and the stats are the shared awsm-renderer-kit (`awsm-renderer-settings`,
+//! `awsm-renderer-stats`, which don't need awsm-renderer; the page runs its JS
 //! twins from `dom/runtime/kit/`).
 //!
 //! # Entry points
@@ -46,12 +48,16 @@
 
 mod bridge;
 mod camera;
+mod draw;
 mod early;
+mod gpu;
 mod page;
 mod render;
 mod scene;
 mod slots;
+mod stage;
 mod stats;
+mod timing;
 
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
@@ -95,6 +101,12 @@ pub fn resize(width: u32, height: u32) {
 #[wasm_bindgen]
 pub fn kit(message: JsValue) {
     render::kit_message(message);
+}
+
+/// `{type: 'simple', on}`: simple graphics, for slow devices.
+#[wasm_bindgen]
+pub fn simple(on: bool) {
+    render::simple(on);
 }
 
 /// `{type: 'attach', memory, bridgePtr}`.

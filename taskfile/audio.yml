@@ -1,0 +1,52 @@
+# The sound renderer (audio/): a small Rust crate for the page's main thread,
+# into dist/audio/, next to the page's own side of it (dom/audio/). The sounds
+# themselves are media (media/live/audio/).
+version: '3'
+
+vars:
+  AUDIO_SRC: '{{.ROOT_DIR}}/audio'
+  AUDIO_OUT: '{{.ROOT_DIR}}/dist/audio'
+
+tasks:
+  # One build for both: it hardly ever changes, and takes a second when it hasn't.
+  build:
+    desc: 'Sound: build audio/ into dist/audio, then dist/audio.stamp'
+    vars:
+      BINDGEN_VERSION:
+        sh: sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' "{{.AUDIO_SRC}}/Cargo.lock"
+    preconditions:
+      - sh: test "$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)" = "{{.BINDGEN_VERSION}}"
+        msg: 'The wasm-bindgen CLI must be exactly {{.BINDGEN_VERSION}}, as in audio/Cargo.lock (and renderer/Cargo.lock)'
+    cmds:
+      - task: cargo
+        vars: { ARGS: build --release }
+      - mkdir -p "{{.AUDIO_OUT}}"
+      - >-
+        wasm-bindgen --target web --no-typescript --out-name audio --out-dir "{{.AUDIO_OUT}}"
+        "{{.AUDIO_SRC}}/target/wasm32-unknown-unknown/release/audio.wasm"
+      - >-
+        wasm-opt -Os --enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong
+        --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int
+        --enable-reference-types --enable-sign-ext
+        "{{.AUDIO_OUT}}/audio_bg.wasm" -o "{{.AUDIO_OUT}}/audio_bg.wasm"
+      - touch dist/audio.stamp
+
+  check:
+    desc: 'Sound: clippy with warnings as errors, and a formatting check'
+    cmds:
+      - task: cargo
+        vars: { ARGS: clippy -- -D warnings }
+      - cd "{{.AUDIO_SRC}}" && cargo fmt --check
+
+  # Like the renderer's: the flags win over RUSTFLAGS of the caller, and the
+  # remap keeps the home folder's path out of the wasm.
+  cargo:
+    internal: true
+    dir: '{{.AUDIO_SRC}}'
+    requires:
+      vars: [ARGS]
+    cmds:
+      - >-
+        RUSTFLAGS="${RUSTFLAGS:-} --cfg=web_sys_unstable_apis --cfg=getrandom_backend=\"wasm_js\" --remap-path-prefix=$HOME=home"
+        CARGO_TARGET_DIR="{{.AUDIO_SRC}}/target"
+        cargo {{.ARGS}}

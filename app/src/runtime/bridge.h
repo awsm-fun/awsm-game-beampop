@@ -30,7 +30,8 @@
 //                    app's step phases, the renderer's frame phases and
 //                    passes), filled in only while the panel asks for them.
 //   snapshot ring    the app's published world state, one snapshot per fixed
-//                    step: a pose (position + rotation) per slot. The newest
+//                    step: a pose (position, rotation, scale and three
+//                    free parameters) per slot. The newest
 //                    BRIDGE_SNAPSHOT_COUNT steps are kept, and the renderer
 //                    draws between two of them.              app → renderer
 //   4 event rings    queues of small fixed-size records, for everything that
@@ -66,9 +67,12 @@
 //      `frame_time_us`, then bumps `frame_tick` and wakes the app.
 //   2. The app runs as many fixed steps as the time since the previous frame
 //      pays for (fixed_step.c) and publishes a snapshot per step. Each
-//      snapshot carries the frame-clock time its step stands for.
-//   3. The NEXT frame draws the moment "previous frame time − one step",
-//      interpolating between the two snapshots around it. That moment moves
+//      snapshot carries the frame-clock time its step stands for, and
+//      publishing it wakes the renderer.
+//   3. The renderer waits for that, which takes a fraction of a millisecond
+//      (and 3 at most), and draws the moment "this frame's time − one step",
+//      interpolating between the two snapshots around it. So a key is on
+//      screen with the first frame that starts after it. That moment moves
 //      forward by exactly the time between frames, so motion is even however
 //      the steps fell (2, 2, 2 … at 60 Hz; 1, 1, 1 … at 120 Hz). If the app
 //      has not published that far yet, the renderer holds the newest snapshot
@@ -99,7 +103,7 @@
 
 // 'AWSB' as little-endian bytes. The first word of the block.
 #define BRIDGE_MAGIC 0x42535741u
-#define BRIDGE_VERSION 1u
+#define BRIDGE_VERSION 2u
 
 // ── Capacities (free to change; readers use the section table) ─────────────
 
@@ -259,13 +263,18 @@ enum {
     BRIDGE_POSE_TELEPORT = 1u << 1,
 };
 
-// Where one object is, in world space. Scale is not here: a driven scene
-// node keeps the scale it was authored with.
+// Where one object is, in world space, and how it looks. The renderer
+// interpolates every float here between two steps.
 typedef struct bridge_pose {
     float position[3]; //  0
     float rotation[4]; // 12  quaternion x, y, z, w
     uint32_t flags;    // 28  BRIDGE_POSE_*
-} bridge_pose;         // 32
+    // Multiplies the scale the node was authored with. 0 hides the object.
+    float scale; // 32
+    // What the object's look depends on. The game and the renderer's stage
+    // agree on the meaning per slot (app/src/game/game.h, renderer/src/stage/).
+    float params[3]; // 36
+} bridge_pose;       // 48
 
 typedef struct bridge_snapshot_header {
     _Atomic uint32_t version; //  0  seqlock: odd while being written
@@ -305,6 +314,20 @@ enum {
     // ── dom → app ──────────────────────────────────────────────────────────
     // A key went down or up.     u[0] = BRIDGE_KEY_*    u[1] = 1 down, 0 up
     BRIDGE_EV_KEY = 1,
+    // The view was dragged or zoomed. Sent at most once per page frame, with
+    // everything since the last one added up.
+    //   f[0]       to the right, in CSS pixels
+    //   f[1]       down, in CSS pixels
+    //   f[2]       zoom: > 0 moves the camera away
+    BRIDGE_EV_LOOK = 2,
+    // An analogue stick (the one on the screen, or a gamepad's) moved.
+    //   f[0]       right, -1..1
+    //   f[1]       up (away from the viewer), -1..1
+    BRIDGE_EV_STICK = 3,
+    // The page asks the game for something: a menu button, a changed option.
+    //   u[0]       what (GAME_ACTION_* in game.h)
+    //   f[1]       a value, if it needs one
+    BRIDGE_EV_ACTION = 4,
 
     // ── renderer → app ─────────────────────────────────────────────────────
     // The scene, described every time an app attaches (so a hot-swapped app
@@ -338,11 +361,20 @@ enum {
     // fresh scene (BEGIN with u[0] = 0, NODE…, READY) exactly as after the
     // first load. No payload.
     BRIDGE_CMD_RELOAD_SCENE = 33,
+    // Something happened that the renderer shows for a moment by itself: a
+    // burst, a ripple in the glass.
+    //   u[0]       which effect (GAME_FX_* in game.h)
+    //   f[1..3]    where, in world space
+    //   f[4..6]    a direction, such as the normal of the surface that was hit
+    //   f[7]       how big, in metres
+    //   u[8]       a variant, such as which kind of ball
+    BRIDGE_CMD_FX = 34,
 
     // ── app → dom ──────────────────────────────────────────────────────────
     // Something happened in the app that the page may want to show.
     //   u[0]       event id, defined by the game (GAME_EVENT_* in game.h)
     //   f[1..3]    a world position, if the event has one
+    //   f[4..13]   up to ten values, whose meaning depends on the event
     BRIDGE_APP_EVENT = 48,
 };
 
@@ -360,6 +392,8 @@ enum {
     BRIDGE_KEY_RIGHT = 8,
     BRIDGE_KEY_R = 9,
     BRIDGE_KEY_SPACE = 10,
+    BRIDGE_KEY_ESCAPE = 11,
+    BRIDGE_KEY_ENTER = 12,
     BRIDGE_KEY_COUNT = 32, // room to add keys; the app keeps one bit per key
 };
 
@@ -384,7 +418,7 @@ static_assert(sizeof(bridge_header) == 128, "bridge_header size");
 static_assert(sizeof(bridge_stats) == 64, "bridge_stats size");
 static_assert(offsetof(bridge_stats, frame_interval) == 32, "bridge_stats.frame_interval");
 static_assert(offsetof(bridge_stats, paced_skips) == 36, "bridge_stats.paced_skips");
-static_assert(sizeof(bridge_pose) == 32, "bridge_pose size");
+static_assert(sizeof(bridge_pose) == 48, "bridge_pose size");
 static_assert(sizeof(bridge_snapshot_header) == 16, "bridge_snapshot_header size");
 static_assert(sizeof(bridge_ring) == 64, "bridge_ring size");
 static_assert(sizeof(bridge_record) == 64, "bridge_record size");

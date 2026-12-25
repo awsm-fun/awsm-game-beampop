@@ -1,0 +1,325 @@
+/* moments.css — what comes and goes over the arena. */
+
+.moments {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+[data-kind='chrome'] {
+  --kind: var(--chrome);
+}
+[data-kind='nova'] {
+  --kind: var(--nova);
+}
+[data-kind='volt'] {
+  --kind: var(--volt);
+}
+[data-kind='heart'] {
+  --kind: var(--heart);
+}
+[data-kind='core'] {
+  --kind: var(--core);
+}
+
+/* ── Points ── */
+
+.pop,
+.chain {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.pop {
+  display: flex;
+  align-items: baseline;
+  gap: 0.28em;
+  font-size: max(18px, calc(25 * var(--u)));
+  line-height: 1;
+}
+
+.pop b {
+  color: var(--kind);
+  letter-spacing: 0.02em;
+  -webkit-text-stroke: 0.03em currentColor;
+  text-shadow:
+    0 0 0.1em #04010d,
+    0 0 0.22em #04010d;
+}
+
+.pop i {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.62em;
+  color: var(--yellow);
+  text-shadow: 0 0 0.3em #04010d;
+}
+
+.chain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  font-size: max(16px, calc(22 * var(--u)));
+  line-height: 1;
+}
+
+.chain b {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-shadow:
+    0 0 0.12em #04010d,
+    0 0 0.3em #04010d;
+}
+
+.chain span {
+  font-size: 1em;
+  text-shadow: 0 0 0.2em #04010d;
+  color: var(--yellow);
+}
+
+/* ── The banner ── */
+
+.banner {
+  position: absolute;
+  top: calc(var(--top) + 9.5vh);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(9 * var(--u));
+  text-align: center;
+  --tone: var(--violet);
+}
+
+.banner {
+  animation: banner var(--stay) both;
+}
+
+.banner[data-tone='core'] {
+  --tone: var(--pink);
+}
+.banner[data-tone='cleared'] {
+  --tone: var(--cyan);
+}
+.banner[data-tone='danger'] {
+  --tone: var(--red);
+}
+
+.banner strong {
+  font-size: max(32px, calc(52 * var(--u)));
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-shadow:
+    0 0 0.12em #04010d,
+    0 0 0.5em var(--tone);
+  animation: banner-word var(--stay) cubic-bezier(0.15, 0.9, 0.25, 1) both;
+}
+
+.banner-kicker {
+  font-size: max(11px, calc(14 * var(--u)));
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: var(--cyan);
+}
+
+.banner-name {
+  font-size: max(12px, calc(16 * var(--u)));
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  text-transform: uppercase;
+  color: #f3d9ff;
+}
+
+.banner[data-tone='danger'] .banner-name {
+  letter-spacing: 0.04em;
+  text-indent: 0;
+  text-transform: none;
+}
+
+.banner-row {
+  display: flex;
+  gap: 2.4em;
+}
+
+.banner-bonus {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8em;
+  font-size: max(11px, calc(14 * var(--u)));
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+
+.banner-bonus b {
+  font-size: 1.6em;
+  letter-spacing: 0.04em;
+  color: var(--yellow);
+}
+
+@keyframes banner {
+  0% {
+    opacity: 0;
+  }
+  9%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes banner-word {
+  0% {
+    transform: scale(1.12, 0.8);
+  }
+  14% {
+    transform: scale(1);
+  }
+  84% {
+    transform: none;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ── What a ball does ── */
+
+.toast {
+  position: absolute;
+  top: calc(var(--top) + 166 * var(--u));
+  left: calc(var(--left) + 38 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  max-width: max(236px, calc(310 * var(--u)));
+  padding: 9px 18px 9px 13px;
+  background: linear-gradient(90deg, rgba(6, 1, 22, 0.82) 55%, rgba(6, 1, 22, 0));
+  border-left: 2px solid var(--kind);
+  animation: toast var(--stay) both;
+}
+
+.toast div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toast b {
+  font-size: max(12px, calc(14 * var(--u)));
+  letter-spacing: 0.16em;
+  color: var(--kind);
+}
+
+.toast span {
+  font-size: max(12px, calc(14.5 * var(--u)));
+  line-height: 1.35;
+}
+
+.orb {
+  flex: none;
+  width: max(28px, calc(34 * var(--u)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 26%, #fff 0 5%, rgba(255, 255, 255, 0.5) 11%, transparent 24%),
+    radial-gradient(circle at 60% 78%, rgba(255, 255, 255, 0.25), transparent 40%),
+    radial-gradient(circle at 42% 38%, var(--kind) 30%, color-mix(in srgb, var(--kind) 35%, #050014) 100%);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--kind) 45%, transparent);
+}
+
+[data-kind='chrome'] .orb,
+[data-kind='core'] .orb {
+  background:
+    radial-gradient(circle at 32% 24%, #fff 0 6%, transparent 18%),
+    radial-gradient(circle at 70% 70%, rgba(60, 220, 255, 0.9) 0 4%, transparent 16%),
+    radial-gradient(circle at 50% 46%, #0a0820 30%, #4a35a8 58%, #cdbcff 72%, #2b1a66 86%);
+}
+
+[data-kind='core'] .orb {
+  box-shadow:
+    0 0 0 2px var(--pink),
+    0 0 20px var(--pink);
+}
+
+[data-kind='heart'] .orb {
+  background:
+    radial-gradient(circle at 32% 26%, #fff 0 6%, transparent 18%),
+    radial-gradient(circle at 50% 50%, rgba(255, 122, 217, 0.12) 45%, rgba(255, 160, 230, 0.85) 70%);
+}
+
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+  8%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+/* Upright there is room between the arena and the thumbs. */
+@media (orientation: portrait) {
+  .toast {
+    top: auto;
+    bottom: calc(var(--bottom) + 232px);
+  }
+
+  .banner {
+    top: calc(var(--top) + 172px);
+  }
+
+  .banner-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
+[data-input='touch'] .toast {
+  left: calc(var(--left) + 16px);
+}
+
+@media (max-height: 480px) {
+  .toast {
+    top: calc(var(--top) + 122px);
+  }
+
+  .banner {
+    top: calc(var(--top) + 64px);
+    gap: 4px;
+  }
+
+  .banner strong {
+    font-size: 28px;
+  }
+}
+
+/* ── The edge of the screen ── */
+
+/* A hit: a thin red rim for a blink. It never reaches the arena. */
+.edge-hurt {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border: calc(3 * var(--u)) solid rgba(255, 59, 92, 0.95);
+  box-shadow: inset 0 0 calc(46 * var(--u)) rgba(255, 30, 80, 0.55);
+}
+
+/* A menu is up: nothing half said behind it. */
+[data-menu]:not([data-menu='']) .moments {
+  opacity: 0;
+}

@@ -1,9 +1,8 @@
 // RUNTIME: shared by every game; your game goes in app/src/game/ and dom/game.js
 //
-// main.js — the main thread. Owns the page: the canvas, the keyboard, the HUD,
-// and the two workers. No framework, no build step. Everything about your
-// game (its name, keys, HUD words, what its events do) comes from
-// dom/game.js.
+// main.js — the main thread. Owns the canvas and the two workers, and hands
+// everything a player sees or presses to dom/game.js. No framework, no build
+// step.
 //
 //   renderer/worker.js  draws into the canvas (transferred to it as an
 //                       OffscreenCanvas) from the snapshots the app publishes
@@ -13,121 +12,68 @@
 // The app's memory holds the shared "bridge block" (see
 // app/src/runtime/bridge.h). When the app worker reports `ready`, this thread
 // forwards its memory to the renderer (`attach`) and keeps its own view
-// (bridge.js) to send keys and read game events and stats. After that,
-// nothing per-frame goes through postMessage; the only messages are rare
-// ones, such as a Settings change.
+// (bridge.js) to send input and read game events. After that, nothing
+// per-frame goes through postMessage; the only messages are rare ones, such
+// as a Settings change.
 //
-// The panels over the canvas each have a module of their own:
+//   loading.js        the loading screen and the screens for errors
+//   kit/settings.js   resolution and anti-aliasing, and the canvas size that
+//                     follows from them (the game opens it from its options)
+//   kit/stats.js      the stats panel (likewise)
 //
-//   loading.js        the loading screen and the "cannot start" screen
-//   kit/settings.js   resolution and anti-aliasing (the Settings button), and
-//                     the canvas size that follows from them
-//   kit/stats.js      the stats panel (the Stats button)
-//   about.js          the About button
-//
-// The two in kit/ are awsm-renderer-kit's page side, shared by every
+// The files in kit/ are awsm-renderer-kit's page side, shared by every
 // awsm-renderer app: copies synced from the kit (its scripts/sync-js.sh),
-// not edited here. They show what the render worker sends (the Settings
-// menu and defaults in `settings-options`, a stats report each second in
-// `stats`); the policy and the numbers live in the kit's Rust crates, which
-// the renderer links.
-//
-// This file wires them to the workers, and owns the keyboard and the HUD.
+// not edited here. They show what the render worker sends; the policy and
+// the numbers live in the kit's Rust crates, which the renderer links.
 
-import { GAME_NAME, HUD_CONTROLS, KEY_CODES, STORAGE_PREFIX, onGameEvent } from '../game.js';
+import { STORAGE_PREFIX, createGame } from '../game.js';
 import { Bridge, RECORD } from './bridge.js';
-import { installAbout } from './about.js';
-import { fatal, loadingDone, loadingLog, loadingStart } from './loading.js';
+import { fatal, loadingDone, loadingDownload, loadingLog, loadingStart, loadingStep, showErrors } from './loading.js';
 import { Settings, resetSettingsIfAsked } from './kit/settings.js';
 import { Tuner } from './kit/tune.js';
+import { SlowDevice } from './slow.js';
 import { installStats } from './kit/stats.js';
-import { installFullscreen } from './kit/fullscreen.js';
+import { fullscreenAvailable, installFullscreen, isFullscreen, toggleFullscreen } from './kit/fullscreen.js';
 
 const canvas = document.getElementById('view');
-const uiLayer = document.getElementById('ui');
-const hudPanel = document.getElementById('hud');
-const errorPanel = document.getElementById('error');
-const errorText = document.getElementById('error-text');
+const gameLayer = document.getElementById('game');
+const kitLayer = document.getElementById('kit');
 
-// The bottom-right Fullscreen button and F: the browser's real fullscreen of
-// the whole page (canvas and HUD); the canvas follows through Settings'
-// resize observer. See the kit's js/fullscreen.js.
-installFullscreen({ button: document.getElementById('fullscreen-btn') });
-
-// ── HUD ───────────────────────────────────────────────────────────────────
-//
-// Top left: the game's name and controls (game.js), one status line and the
-// latest game event. The status line goes booting… → loading scene… →
-// running, and shows the latest error while there is one.
-
-const HUD_TEXT = `${GAME_NAME}\n${HUD_CONTROLS}\n`;
-
-// What the status line calls each source of errors.
-const ERROR_NAMES = { page: 'page', renderer: 'render', app: 'app' };
-
-let status = 'booting…';
-let lastEvent = '-';
-
-function setStatus(text) {
-  status = text;
-  renderHud();
-}
-
-// What game.js gets to change on the HUD.
-const hud = {
-  setEvent(text) {
-    lastEvent = text;
-    renderHud();
-  },
+// The kit's words, in the game's voice. Its Settings dialog is opened from the
+// game's options, so it is "Graphics" here.
+const KIT_WORDS = {
+  title: 'GRAPHICS',
+  hint: 'Lower the resolution if the game feels slow. Auto finds a good one by itself.',
+  closeClass: 'dialog-close',
+  compileTitle: 'ONE MOMENT',
+  compileText: 'Preparing the new picture quality. The next time is instant.',
+  escapeStops: true, // closing the dialog must not close the options under it
 };
-
-function renderHud() {
-  let line = status;
-  const latest = [...errors].at(-1);
-  if (latest) {
-    const [source, messages] = latest;
-    line = `${ERROR_NAMES[source] ?? source} error: ${messages.at(-1).split('\n')[0]}`;
-  }
-  hudPanel.textContent = `${HUD_TEXT}${line}\nlast event: ${lastEvent}`;
-}
 
 // ── Errors ────────────────────────────────────────────────────────────────
 
 // Messages by source ('page', 'renderer', 'app'), so replacing the app worker
-// can clear the old app's errors without hiding the renderer's. The latest one
-// also shows on the HUD's status line and in the loading log; the panel at the
-// bottom has them all in full.
+// can clear the old app's errors without hiding the renderer's.
 const errors = new Map();
 
 function showError(source, message) {
   console.error(`[${source}]`, message);
   loadingLog(`ERROR: ${message}`);
-  const list = errors.get(source) ?? [];
-  list.push(message);
-  errors.delete(source); // re-inserted last: the newest source shows on the HUD
-  errors.set(source, list);
+  errors.set(source, [...(errors.get(source) ?? []), message]);
   renderErrors();
 }
 
 function clearErrors(source) {
-  errors.delete(source);
-  renderErrors();
+  if (errors.delete(source)) renderErrors();
 }
 
 function renderErrors() {
-  const lines = [];
-  for (const [source, list] of errors) {
-    for (const message of list) lines.push(`${source}: ${message}`);
-  }
-  errorText.textContent = lines.join('\n\n');
-  errorPanel.hidden = lines.length === 0;
-  renderHud();
+  showErrors([...errors].flatMap(([source, list]) => list.map((message) => `${source}: ${message}`)));
 }
 
 // ── Start ─────────────────────────────────────────────────────────────────
 
 function main() {
-  renderHud();
   if (!window.crossOriginIsolated) {
     // In a release build, the service-worker shim reloads the page once it is
     // installed; this first visit is expected to be un-isolated.
@@ -144,26 +90,28 @@ function main() {
     // memory, and so no bridge block. Say why, rather than failing later
     // with an opaque error.
     fatal(
-      'Cross-origin isolation is OFF — multithreading is unavailable, so this build cannot ' +
-        'run. It needs COOP: same-origin + COEP: require-corp (sent by `task dev` and ' +
-        '`task serve`, or re-imposed by coi-serviceworker.js on static hosts like GitHub ' +
-        'Pages: `task build` includes a shim for that unless COI=0).',
+      'Cross-origin isolation is off, so there is no shared memory for the threads. The server has to ' +
+        'send COOP: same-origin and COEP: require-corp (`task dev` and `task serve` do), or the page ' +
+        'needs coi-serviceworker.js (`task build` adds it unless COI=0).',
+      { help: 'The page did not load the way it should. Try reloading it, or open it outside a private window.' },
     );
     return;
   }
+  const oldBrowser = {
+    title: 'This browser is missing a piece',
+    help: 'Beampop is drawn with WebGL2. A current Chrome, Edge, Firefox or Safari has it: try one of those, or update this one.',
+  };
   if (!('transferControlToOffscreen' in HTMLCanvasElement.prototype)) {
-    fatal(
-      'This browser cannot hand a canvas to a worker (OffscreenCanvas), which the renderer needs.',
-    );
+    fatal('No OffscreenCanvas: the browser cannot hand the canvas to a worker.', oldBrowser);
     return;
   }
-  if (!('gpu' in navigator)) {
-    fatal('This browser does not support WebGPU, which the renderer needs.');
+  if (typeof WebGL2RenderingContext === 'undefined') {
+    fatal('No WebGL2: WebGL2RenderingContext is missing.', oldBrowser);
     return;
   }
 
   // Before anything reads a stored setting. Clears the Settings and the
-  // stats panel's keys only.
+  // stats panel's keys only, never the best score.
   if (resetSettingsIfAsked({ prefix: STORAGE_PREFIX })) {
     loadingLog('?reset — stored settings cleared, booting with defaults');
   }
@@ -183,6 +131,8 @@ function main() {
   const renderer = new Worker('renderer/worker.js', { type: 'module' });
   let settings = null; // once `settings-options` is in
   let tuner = null; // likewise
+  let slowDevice = null; // likewise
+  let simple = false; // what the renderer was told last
   let size = null; // the canvas's backing-store size the renderer has
   renderer.addEventListener('message', (event) => {
     const msg = event.data;
@@ -194,44 +144,42 @@ function main() {
     // also feed the resolution auto-tuner, about once a second).
     if (settings?.handleMessage(msg)) return;
     if (stats.handleMessage(msg)) {
-      // `true`: any moment may resize the canvas (the scene is one long
-      // sandbox, with no menu or pause to wait for). Left out, the kit waits
-      // for 3 s without input and nothing held (0.1.9's default). A game
-      // with a menu passes its own moments and context, e.g.
-      // `tuner.report(msg, inMenu, inMenu ? 'menu' : 'play')`.
-      tuner?.report(msg, true);
+      // The auto-tuner may raise the canvas size only while nobody plays: a
+      // new size is a hitch. What a frame costs on the title is not what it
+      // costs in play, so it hears which of the two this is.
+      tuner?.report(msg, game.calmMoment(), game.inMenu() ? 'menu' : 'play');
+      if (game.inMenu()) slowDevice?.menu();
       return;
     }
     switch (msg?.type) {
       case 'progress':
-        loadingLog(msg.message);
+        loadingStep(msg.message);
         break;
-      // The scene is being loaded again (the app asked: R, or a hot swap).
-      // The same loading screen as at start-up, until the next `ready`.
+      // The scene is being loaded again (the app asked, or a hot swap): the
+      // same loading screen as at start-up, until the next `ready`.
       case 'loading':
         loadingStart();
-        lastEvent = '-';
-        setStatus('loading scene…');
         break;
       // The scene is on screen: after start-up, and after every reload.
+      // (The kit's notice about a phone's lower quality, settings.ready(),
+      // is left out: a dialog over the title is a poor welcome.)
       case 'ready':
         loadingLog('first frames rendered — ready');
         loadingDone();
-        settings?.ready();
         tuner?.ready();
-        setStatus('running');
+        game.ready();
         break;
       case 'error':
         showError('renderer', msg.message);
         break;
-      // The WebGPU device is gone (a driver reset, say) and drawing has
+      // The WebGL context is gone (a driver reset, say) and drawing has
       // stopped; only a reload brings it back.
       case 'gpu-lost':
-        showError('renderer', `the GPU device was lost (${msg.reason}): reload the page`);
+        showError('renderer', `the graphics device was lost (${msg.reason}): reload the page`);
         break;
       // A packed scene's files as they arrive, in bytes (renderer/web/early.js).
-      // Nothing shows them here; a loading bar would start with this.
       case 'download':
+        loadingDownload(msg);
         break;
       default:
         console.warn('[renderer] unexpected message', msg);
@@ -247,7 +195,14 @@ function main() {
   // instead of recompiling right after start-up.
   function startRenderer(options) {
     if (settings) return;
-    settings = new Settings({ prefix: STORAGE_PREFIX, canvas, container: uiLayer, options, log: loadingLog });
+    settings = new Settings({
+      prefix: STORAGE_PREFIX,
+      canvas,
+      container: kitLayer,
+      options,
+      ui: KIT_WORDS,
+      log: loadingLog,
+    });
     size = settings.backing();
     canvas.width = size.width;
     canvas.height = size.height;
@@ -259,16 +214,22 @@ function main() {
     );
     // The kit's resolution auto-tuner (kit/tune.js): it follows the GPU
     // from the stats reports, never moves a resolution the user chose, and
-    // under TAA moves TAA's render scale (`taa-scale`) before the canvas. On
-    // a ~1x display it may raise the canvas above native as far as the GPU
-    // has time for. The Settings tell it about resizes, the slider, mode
-    // changes and the Auto button. With no `onStruggling` / `onAdvice`
-    // hooks it shows the kit's own banner (kit/tune-banner.js, styled as
-    // `.tune-banner` in style.css) when it runs out of levers, or when frames
-    // are missed at a resolution the user chose; `banner: false` silences it.
-    tuner = new Tuner({ settings, post: (msg) => renderer.postMessage(msg), log: (line) => console.info(`[tune] ${line}`) });
+    // under TAA moves TAA's render scale (`taa-scale`) before the canvas. When
+    // that is not enough, or not allowed, slow.js decides what happens.
+    const slow = new SlowDevice({
+      settings,
+      container: kitLayer,
+      simplify: () => game.simplify(),
+    });
+    slowDevice = slow;
+    tuner = new Tuner({
+      settings,
+      post: (msg) => renderer.postMessage(msg),
+      log: (line) => console.info(`[tune] ${line}`),
+      banner: slow,
+      onStruggling: () => slow.struggling(),
+    });
     settings.start({
-      openButton: document.getElementById('settings-btn'),
       // A new backing-store size: the window was resized, or the resolution
       // setting changed. The renderer owns the canvas now, so it resizes it
       // (and works out the camera's aspect ratio from it).
@@ -281,7 +242,45 @@ function main() {
         renderer.postMessage({ type: 'anti-alias', mode });
       },
     });
+    followDialog(document.getElementById('settings'));
   }
+
+  // ── The kit's dialogs ──
+  //
+  // While one is open it has the keyboard to itself: the game's screens are
+  // `inert`, so Tab stays inside, and the focus goes back when it closes.
+
+  let focusBefore = null;
+  const dialogOpen = () => [...kitLayer.querySelectorAll('.settings-overlay')].some((dialog) => !dialog.hidden);
+
+  function followDialog(dialog) {
+    new MutationObserver(() => {
+      const open = !dialog.hidden;
+      if (open === gameLayer.inert) return;
+      if (open) {
+        focusBefore = document.activeElement;
+        gameLayer.inert = true;
+        game.dialogOpened();
+        dialog.querySelector('input')?.focus({ preventScroll: true });
+      } else {
+        gameLayer.inert = false;
+        if (focusBefore?.isConnected) focusBefore.focus({ preventScroll: true });
+      }
+    }).observe(dialog, { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  // ── Fullscreen ──
+  //
+  // The browser's real fullscreen of the whole page (canvas and HUD), from
+  // the options or with F; the canvas follows through Settings' resize
+  // observer.
+
+  const fullscreenListeners = [];
+  installFullscreen({
+    onChange(active, how) {
+      for (const listener of fullscreenListeners) listener(active, how);
+    },
+  });
 
   // ── App worker ──
   //
@@ -304,8 +303,9 @@ function main() {
           showError('app', err.message);
           return;
         }
-        loadingLog('app ready');
+        loadingStep('app ready');
         renderer.postMessage({ type: 'attach', memory: msg.memory, bridgePtr: msg.bridgePtr });
+        game.attached();
       } else if (msg?.type === 'error') {
         showError('app', msg.message);
       }
@@ -325,82 +325,48 @@ function main() {
       renderer.postMessage({ type: 'detach' });
     }
     app = null;
-    // The new app starts with nothing held. A key that is still physically
-    // down reaches it through the keyboard's auto-repeat.
-    heldKeys.clear();
-    lastEvent = '-';
     clearErrors('app');
+    game.detached();
     spawnApp();
   }
 
-  // ── Panels ──
-
-  const about = installAbout();
   // The render worker measures and posts the numbers (the C app's too, from
   // the bridge block); this shows them, and tells it which groups are open.
   const stats = installStats({
     prefix: STORAGE_PREFIX,
     panel: document.getElementById('stats'),
-    button: document.getElementById('stats-btn'),
     post: (msg) => renderer.postMessage(msg),
-    onHelp: () => about.open('stats'),
-    pagePart: 'app events + HUD',
+    pagePart: 'game events + HUD',
   });
 
-  // ── Keyboard ──
-  //
-  // The page only reports which of game.js's KEY_CODES go down and up
-  // (records on the dom → app ring); what they do is decided in the game.
+  const game = createGame({
+    baseUrl,
+    log: loadingLog,
+    canvas,
+    layer: gameLayer,
+    bridge: () => app?.bridge ?? null,
+    openGraphics: () => settings?.open(),
+    dialogOpen,
+    stats,
+    setSimple(on) {
+      if (on === simple) return;
+      simple = on;
+      renderer.postMessage({ type: 'simple', on });
+      tuner?.costChanged(); // it may find room for more pixels now
+    },
+    fullscreen: {
+      available: fullscreenAvailable(),
+      isOn: isFullscreen,
+      toggle: toggleFullscreen,
+      onChange: (listener) => fullscreenListeners.push(listener),
+    },
+  });
 
-  // The keys the current app has been told are down.
-  const heldKeys = new Set();
-
-  // Take the keyboard from the start, so W/A/S/D work without a click first.
+  // Take the keyboard from the start, so the first key counts without a click.
   // In an iframe the browser ignores this without a user gesture: then the
   // page around it has to focus the frame (awsm.fun does, once it loads), or
-  // the first press on the canvas takes the keyboard (see below).
+  // the first press on the canvas takes the keyboard.
   window.focus();
-
-  // A press on the canvas takes the keyboard. That matters inside an iframe
-  // (the awsm.fun gallery shows the page in one): until the frame has focus,
-  // keys go to the page around it.
-  canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
-
-  window.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return; // leave shortcuts alone
-    const key = KEY_CODES[event.code];
-    if (key === undefined) return;
-    // A button reached with the keyboard keeps the keys that press it. (One
-    // that was clicked does not: `:focus-visible` is the browser's own test
-    // for "focused from the keyboard", so the mouse never takes these keys
-    // away from the game.)
-    if (pressesFocusedControl(event)) return;
-    event.preventDefault(); // no page scrolling on Space or the arrows
-    // A held key repeats its keydown; only the first one is news. While no
-    // app is listening nothing is remembered, so a key held through loading
-    // is still reported (by its next repeat) once the app is up.
-    const bridge = app?.bridge;
-    if (!bridge || heldKeys.has(key)) return;
-    heldKeys.add(key);
-    bridge.sendKey(key, true);
-  });
-
-  window.addEventListener('keyup', (event) => {
-    const key = KEY_CODES[event.code];
-    if (key === undefined || !heldKeys.has(key)) return;
-    heldKeys.delete(key);
-    app?.bridge?.sendKey(key, false);
-  });
-
-  // Keys released while the page is not focused never send keyup.
-  function releaseAllKeys() {
-    for (const key of heldKeys) app?.bridge?.sendKey(key, false);
-    heldKeys.clear();
-  }
-  window.addEventListener('blur', releaseAllKeys);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) releaseAllKeys();
-  });
 
   // Leaving the page (a link, the back button) can keep it in the browser's
   // back/forward cache instead of unloading it, and its workers go on running
@@ -416,17 +382,18 @@ function main() {
     if (event.persisted) window.location.reload();
   });
 
-  // ── Per frame: game events (the app → dom ring) ──
-  //
-  // This is how the game tells the page something happened; game.js's
-  // onGameEvent decides what the page does about it.
+  // ── Per frame: input out, game events in (the app → dom ring) ──
 
+  let last = performance.now();
   function frame() {
     const start = performance.now();
+    // A tab that slept wakes up with a small step, not with the whole night.
+    const dt = Math.min((start - last) / 1000, 0.1);
+    last = start;
     app?.bridge?.drain((record) => {
-      if (record.type !== RECORD.APP_EVENT) return; // a record type this page does not know
-      onGameEvent(record, hud);
+      if (record.type === RECORD.APP_EVENT) game.onEvent(record);
     });
+    game.frame(dt);
     // For the stats panel: what this thread spends per frame.
     stats.pageFrame(performance.now() - start);
     requestAnimationFrame(frame);
@@ -442,18 +409,6 @@ function main() {
     },
   };
   spawnApp();
-  setStatus('loading scene…');
-}
-
-// Enter or Space on a control that has the keyboard's focus: the browser's
-// to handle (it presses the control), not the game's.
-function pressesFocusedControl(event) {
-  const pressing = event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Space';
-  return (
-    pressing &&
-    event.target instanceof Element &&
-    event.target.matches('button:focus-visible, select:focus-visible, a[href]:focus-visible')
-  );
 }
 
 try {

@@ -22,7 +22,7 @@
 // the group says otherwise.
 export const LAYOUT = {
   // BRIDGE_MAGIC ('AWSB' as little-endian bytes) and BRIDGE_VERSION.
-  handshake: { magic: 0x42535741, version: 1 },
+  handshake: { magic: 0x42535741, version: 2 },
   // bridge_header
   header: {
     magic: 0,
@@ -75,10 +75,23 @@ export const LAYOUT = {
   size: { header: 128, stats: 64, ring: 64, record: 64, timing: 64 },
   // BRIDGE_RING_*
   ring_index: { DOM_TO_APP: 0, APP_TO_DOM: 3 },
-  // Record types (BRIDGE_EV_KEY, BRIDGE_APP_EVENT)
-  record_type: { EV_KEY: 1, APP_EVENT: 48 },
+  // Record types (BRIDGE_EV_*, BRIDGE_APP_EVENT)
+  record_type: { EV_KEY: 1, EV_LOOK: 2, EV_STICK: 3, EV_ACTION: 4, APP_EVENT: 48 },
   // BRIDGE_KEY_*: what the page reports. What a key does is up to the game.
-  key: { W: 1, A: 2, S: 3, D: 4, UP: 5, DOWN: 6, LEFT: 7, RIGHT: 8, R: 9, SPACE: 10 },
+  key: {
+    W: 1,
+    A: 2,
+    S: 3,
+    D: 4,
+    UP: 5,
+    DOWN: 6,
+    LEFT: 7,
+    RIGHT: 8,
+    R: 9,
+    SPACE: 10,
+    ESCAPE: 11,
+    ENTER: 12,
+  },
 };
 
 export const KEY = LAYOUT.key;
@@ -141,6 +154,11 @@ class RecordView {
   f(i) {
     return this.#f32[this.#word + FIELD.payload / 4 + i];
   }
+}
+
+// Numbers as the 32-bit words of their float form, which is how they travel.
+function floatBits(...values) {
+  return new Uint32Array(new Float32Array(values).buffer);
 }
 
 export class Bridge {
@@ -238,6 +256,21 @@ export class Bridge {
   // keeping up); the key is then lost, and counted in the ring's `dropped`.
   sendKey(key, down) {
     return this.#push(RECORD.EV_KEY, [key, down ? 1 : 0]);
+  }
+
+  // The view was dragged (CSS pixels) or zoomed (> 0: further away).
+  sendLook(dx, dy, zoom = 0) {
+    return this.#push(RECORD.EV_LOOK, floatBits(dx, dy, zoom));
+  }
+
+  // An analogue stick moved: x to the right, y up, each -1..1.
+  sendStick(x, y) {
+    return this.#push(RECORD.EV_STICK, floatBits(x, y));
+  }
+
+  // The page asks the game for something: a GAME_ACTION_* id and a value.
+  sendAction(action, value = 0) {
+    return this.#push(RECORD.EV_ACTION, [action, ...floatBits(value)]);
   }
 
   // Writes one record with payload words `words` (u32s; unused ones are 0).

@@ -2,6 +2,7 @@
 dist/
 app/build/
 renderer/target/
+audio/target/
 node_modules/
 .wrangler/
 

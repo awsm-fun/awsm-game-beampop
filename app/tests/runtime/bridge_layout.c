@@ -104,6 +104,8 @@ int main(void) {
     OFFSET(bridge_pose, position);
     OFFSET(bridge_pose, rotation);
     OFFSET(bridge_pose, flags);
+    OFFSET(bridge_pose, scale);
+    OFFSET(bridge_pose, params);
 
     group("ring");
     OFFSET(bridge_ring, head);
@@ -133,11 +135,15 @@ int main(void) {
 
     group("record_type");
     entry("ev_key", BRIDGE_EV_KEY);
+    entry("ev_look", BRIDGE_EV_LOOK);
+    entry("ev_stick", BRIDGE_EV_STICK);
+    entry("ev_action", BRIDGE_EV_ACTION);
     entry("scene_begin", BRIDGE_SCENE_BEGIN);
     entry("scene_node", BRIDGE_SCENE_NODE);
     entry("scene_ready", BRIDGE_SCENE_READY);
     entry("cmd_bind", BRIDGE_CMD_BIND);
     entry("cmd_reload_scene", BRIDGE_CMD_RELOAD_SCENE);
+    entry("cmd_fx", BRIDGE_CMD_FX);
     entry("app_event", BRIDGE_APP_EVENT);
 
     group("pose_flag");
@@ -155,6 +161,8 @@ int main(void) {
     entry("right", BRIDGE_KEY_RIGHT);
     entry("r", BRIDGE_KEY_R);
     entry("space", BRIDGE_KEY_SPACE);
+    entry("escape", BRIDGE_KEY_ESCAPE);
+    entry("enter", BRIDGE_KEY_ENTER);
 
     // Not a layout: a test vector, so the check can also compare the JS
     // implementation of bridge_hash().

@@ -32,7 +32,7 @@ file into the environment again.
      --ready "/^(playing|running)/m.test(document.body.innerText)"
    ```
 
-3. **Open the picture and look at it.** The script reports errors from WebGPU, not a wrong picture.
+3. **Open the picture and look at it.** The script reports errors from the graphics API, not a wrong picture.
    Menus and text aren't in it, so the script prints the page's text.
 4. Stop the server.
 
@@ -88,6 +88,6 @@ node tools/cloud/editor.mjs stop                        # it keeps the processor
 | --- | --- |
 | No `/opt/webgpu/chrome` after the setup | It printed why. [docs/cloud.md](../../../docs/cloud.md) has the settings it needs |
 | "nothing was ever drawn" | Read what the page says. Still loading: more `--minutes`. Otherwise it is the app's own error |
-| Fewer than 48 sampled textures per stage | Chrome isn't using the new driver. Run the setup again; if that doesn't help, a newer Chrome may need a change in `tools/cloud/setup.sh` |
+| Fewer than 48 sampled textures per stage (WebGPU pages only: the scene editor) | Chrome isn't using the new driver. Run the setup again; if that doesn't help, a newer Chrome may need a change in `tools/cloud/setup.sh` |
 | The picture is much smaller than the page | The app hasn't sized its canvas yet: more `--frames`. Or its stylesheet didn't load |
 | Files from other sites are missing | The script goes around the network proxy: serve them from this machine |
