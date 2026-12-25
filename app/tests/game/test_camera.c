@@ -81,6 +81,19 @@ static void test_fits_every_window(void) {
     }
 }
 
+// Play begins from the front left, low in a wide window and higher in a tall one.
+static void test_first_view(void) {
+    static constexpr float DEGREES = 180.0f / 3.1415927f;
+    game_camera camera;
+    camera_reset(&camera);
+    camera_default_view(&camera, 16.0f / 9.0f);
+    CHECK_NEAR(camera.yaw * DEGREES, -34.0f, 0.1f);
+    CHECK_NEAR(camera.pitch * DEGREES, 19.0f, 0.1f);
+    camera_default_view(&camera, 0.46f);
+    CHECK_NEAR(camera.yaw * DEGREES, -66.0f, 0.1f);
+    CHECK_NEAR(camera.pitch * DEGREES, 40.0f, 0.1f);
+}
+
 static void test_drag(void) {
     harness_stage(&h);
     harness_run(&h, 2.0f);
@@ -136,6 +149,7 @@ static void test_shake_is_an_option(void) {
 int main(void) {
     test_known_points();
     test_fits_every_window();
+    test_first_view();
     test_drag();
     test_shake_is_an_option();
     return check_report();
