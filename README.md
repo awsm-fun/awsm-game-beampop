@@ -41,14 +41,8 @@ add the wear, made by `tools/textures.py`. All meshes are made when the game sta
 
 There is no engine. `renderer/src/draw.rs` draws everything in one pass into one HDR picture, one
 draw call an object, solid things first and nearest first; then bloom, then the way to the screen
-(`post.glsl`). A material is the body of a function, wrapped by `shell.frag.glsl`.
-
-This branch is one of several counterparts with the same page, rules, materials and look: one built on
-[awsm-renderer](https://github.com/awsm-fun/awsm-renderer), one with plain WebGPU, and this one with
-plain WebGL2, to compare them fairly. The shaders are GLSL ES 3.00, carried over by hand from the WGSL
-of the WebGPU version, function by function and in the same order. A translator such as naga would keep
-them in step by itself, but what it writes has neither the names nor the comments, and nobody could
-work on it. So a change to the look has to be made in both.
+(`post.glsl`). The shaders are GLSL ES 3.00. A material is the body of a function, wrapped by
+`shell.frag.glsl`.
 
 | It uses, if it is there | Without it |
 | --- | --- |
@@ -61,6 +55,19 @@ work on it. So a change to the look has to be made in both.
 
 A debug build (`task dev`) asks WebGL for errors after every frame; a release build only once, when it
 has drawn everything for the first time. `tools/cloud/shot.mjs` asks in every frame of any build.
+
+### Why raw WebGL2, and what the other branches are
+
+We built the same game, with the same page, rules, materials and look, with three different
+renderers, to compare them fairly. We decided to go with raw WebGL2, and that is what `main` has. All
+further work on the game happens here.
+
+The other versions stay as they were, for reference. They don't get the changes made since:
+
+| Branch | How it draws |
+| --- | --- |
+| [`awsm-forward`](https://github.com/awsm-fun/awsm-game-beampop/tree/awsm-forward) | With the engine [awsm-renderer](https://github.com/awsm-fun/awsm-renderer), on WebGPU |
+| [`raw-webgpu`](https://github.com/awsm-fun/awsm-game-beampop/tree/raw-webgpu) | With WebGPU directly, without an engine. The GLSL shaders here were carried over by hand from its WGSL, function by function |
 
 ## How it sounds
 
