@@ -45,11 +45,12 @@ void camera_reset(game_camera *camera) {
 }
 
 void camera_default_view(game_camera *camera, float aspect) {
-    // From the front left. In a tall window more from the side, so that the
-    // arena's long side runs up the screen instead of across it.
+    // From the front left and low, so that the glass stands tall around the pole.
+    // In a tall window more from the side and above, so that the arena's long
+    // side runs up the screen instead of across it.
     float tall = clampf((1.35f - aspect) / 0.7f, 0.0f, 1.0f);
-    camera->yaw = mixf(-27.0f, -66.0f, tall) * DEGREE;
-    camera->pitch = mixf(30.0f, 40.0f, tall) * DEGREE;
+    camera->yaw = mixf(-34.0f, -66.0f, tall) * DEGREE;
+    camera->pitch = mixf(19.0f, 40.0f, tall) * DEGREE;
     camera->yaw_speed = 0.0f;
     camera->pitch_speed = 0.0f;
     camera->zoom_goal = 1.0f;
