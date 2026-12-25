@@ -7,7 +7,7 @@ use glam::Vec3;
 
 use crate::draw::MeshData;
 
-/// Vertex colour of `solid.wgsl`: how much light, which colour, which part,
+/// Vertex colour of `solid.glsl`: how much light, which colour, which part,
 /// and the metal's finish.
 pub type Paint = [f32; 4];
 

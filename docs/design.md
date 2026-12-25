@@ -94,7 +94,7 @@ to check new ones.
 | Part | Where | Does |
 | --- | --- | --- |
 | Game | `app/src/game/` | every rule on this page, the camera, the score |
-| Stage | `renderer/src/stage/` | everything drawn in the arena: meshes, WGSL materials, effects |
+| Stage | `renderer/src/stage/` | everything drawn in the arena: meshes, GLSL materials, effects |
 | Page | `dom/` | the title, the HUD, the menus, input |
 
 They share these tables. **Change them together.**

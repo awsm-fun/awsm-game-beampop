@@ -7,8 +7,8 @@ Read it first.
 
 | | |
 | --- | --- |
-| What it is | Beampop, a 3D arcade game on three threads: C has the rules, a Rust worker draws with WebGPU, a plain JavaScript page has the menus and input |
-| Your code | `app/src/game/` (rules, C), `renderer/src/stage/` (the look, Rust and WGSL), `dom/game.js` and `dom/ui/` (the page). `app/src/runtime/`, `dom/runtime/` and the rest of `renderer/` run it and rarely change |
+| What it is | Beampop, a 3D arcade game on three threads: C has the rules, a Rust worker draws with WebGL2, a plain JavaScript page has the menus and input |
+| Your code | `app/src/game/` (rules, C), `renderer/src/stage/` (the look, Rust and GLSL), `dom/game.js` and `dom/ui/` (the page). `app/src/runtime/`, `dom/runtime/` and the rest of `renderer/` run it and rarely change |
 | Run it | `task dev OPEN=`, then http://127.0.0.1:8000. It rebuilds on save, and `OPEN=` keeps it from opening a window |
 | Check it | `task check`: everything CI runs |
 | Release build | `task build` writes `dist/`: the page, `app/`, `renderer/`, `bundle/`. `task serve OPEN=` builds and serves it |

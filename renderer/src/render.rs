@@ -103,45 +103,46 @@ thread_local! {
     /// renderer exists.
     static STATS: RefCell<StatsCollector> = RefCell::new(StatsCollector::new(stats::config()));
 
-    /// The GPU device is gone (`GPUDevice.lost`): nothing more can be drawn
+    /// The WebGL context is gone (`webglcontextlost`): nothing more can be drawn
     /// with it, so the frame loop stops and the page is told (`gpu-lost`).
-    static DEVICE_LOST: Cell<bool> = const { Cell::new(false) };
+    static CONTEXT_LOST: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Watches the device for loss (a driver reset, the GPU process restarting,
-/// the browser reclaiming it). Without this the page sits on its last frame,
-/// frozen, while every frame's commands fail against the dead device.
-fn watch_device_lost(gpu: &Gpu) {
-    let lost = gpu.device.lost();
-    wasm_bindgen_futures::spawn_local(async move {
-        let info = gpu::wait::<web_sys::GpuDeviceLostInfo>(lost.unchecked_into()).await;
-        let reason = info.map_or_else(|err| err, |info| info.message());
-        DEVICE_LOST.with(|lost| lost.set(true));
-        tracing::warn!("the GPU device was lost ({reason}); drawing has stopped");
+/// Watches for the browser taking the context away (a driver reset, the GPU
+/// process restarting, too many of them). Without this the page sits on its last
+/// frame, frozen.
+fn watch_context_lost(gpu: &Gpu) -> Result<(), String> {
+    let lost = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+        let message = js_sys::Reflect::get(&event, &"statusMessage".into()).ok();
+        let reason = message
+            .and_then(|message| message.as_string())
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| "the browser took it back".into());
+        CONTEXT_LOST.with(|lost| lost.set(true));
+        tracing::warn!("the WebGL context was lost ({reason}); drawing has stopped");
         page::post_gpu_lost(&reason);
     });
-    // What the GPU's checks find wrong is wrong in every frame: once is enough.
-    let seen = Cell::new(false);
-    let complain = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
-        if !seen.replace(true) {
-            let error = js_sys::Reflect::get(&event, &"error".into()).unwrap_or_default();
-            tracing::error!("GPU: {}", gpu::say(&error));
-        }
-    });
-    gpu.device
-        .set_onuncapturederror(Some(complain.as_ref().unchecked_ref()));
-    complain.forget(); // it is needed as long as the page lives
+    gpu.canvas
+        .add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref())
+        .map_err(|err| gpu::say(&err))?;
+    lost.forget(); // it is needed as long as the page lives
+    Ok(())
 }
 
 /// The Settings this project offers. MSAA everywhere: this picture is thin
 /// bright lines on black that all move, and in one pass it is cheap, on a
-/// phone too.
-fn settings_config() -> SettingsConfig {
+/// phone too. `multisamples`: whether the GPU can.
+fn settings_config(multisamples: bool) -> SettingsConfig {
+    let (modes, best) = if multisamples {
+        (vec![AaMode::Off, AaMode::Msaa], AaMode::Msaa)
+    } else {
+        (vec![AaMode::Off], AaMode::Off)
+    };
     SettingsConfig {
-        modes: vec![AaMode::Off, AaMode::Msaa],
+        modes,
         defaults: AaDefaults {
-            desktop: AaMode::Msaa,
-            coarse: AaMode::Msaa,
+            desktop: best,
+            coarse: best,
             software: AaMode::Off,
         },
         // Everything here costs by the pixel, so on a phone fewer of them is what
@@ -158,27 +159,29 @@ fn settings_config() -> SettingsConfig {
 /// size the canvas and pick the defaults, then posts `settings-options`
 /// (the menu, the defaults, the resolution policy and that GPU probe) and
 /// the stats panel's "starting…" report. The page sends `init` once it has
-/// the options. The probe is a separate, lightweight adapter request, made
-/// before the renderer builds its own device.
+/// the options. The probe is a tiny context of its own, because the page still
+/// has the canvas then.
 pub fn start() {
-    wasm_bindgen_futures::spawn_local(async {
-        let gpu = gpu::adapter()
-            .await
-            .map_or_else(GpuInfo::default, |adapter| GpuInfo {
-                is_fallback: adapter.info().is_fallback_adapter(),
-                max_texture_dim: adapter.limits().max_texture_dimension_2d(),
-            });
+    let probe = gpu::probe();
+    if let Some(gpu) = &probe {
         tracing::info!(
-            "gpu: fallback adapter {}, largest 2D texture {}",
-            gpu.is_fallback,
-            gpu.max_texture_dim
+            "gpu: {}, on the processor {}, largest side {}, multisampling {}",
+            gpu.name,
+            gpu.software,
+            gpu.largest,
+            gpu.multisamples
         );
-        post_to_page(&SettingsToPage::SettingsOptions(SettingsOptions::new(
-            &settings_config(),
-            Some(gpu),
-        )));
-        post_report(STATS.with_borrow(StatsCollector::placeholder));
+    }
+    let config = settings_config(probe.as_ref().is_none_or(|gpu| gpu.multisamples));
+    let gpu = probe.map_or_else(GpuInfo::default, |gpu| GpuInfo {
+        is_fallback: gpu.software,
+        max_texture_dim: gpu.largest,
     });
+    post_to_page(&SettingsToPage::SettingsOptions(SettingsOptions::new(
+        &config,
+        Some(gpu),
+    )));
+    post_report(STATS.with_borrow(StatsCollector::placeholder));
 }
 
 /// `{type: 'init'}`: start rendering to `canvas`. `base_url` is the absolute
@@ -318,8 +321,8 @@ fn request_frame() {
 /// The `requestAnimationFrame` callback. `frame_ms` is the browser's timestamp
 /// for the frame being prepared.
 fn on_frame(frame_ms: f64) {
-    if DEVICE_LOST.with(Cell::get) {
-        return; // the loop ends here: nothing can be drawn (watch_device_lost)
+    if CONTEXT_LOST.with(Cell::get) {
+        return; // the loop ends here: nothing can be drawn (watch_context_lost)
     }
     let job = STATE.with(|state| {
         let mut state = state.borrow_mut();
@@ -423,14 +426,11 @@ impl App {
         let performance = gpu::scope()
             .performance()
             .ok_or("the worker has no `performance` object")?;
-        page::post_progress("render worker: requesting WebGPU device, fetching the scene…");
-        // The network and the GPU's driver work side by side.
-        let (gpu, scene, images) = futures::try_join!(
-            Gpu::new(canvas),
-            scene::fetch(base_url),
-            textures::fetch(base_url)
-        )?;
-        watch_device_lost(&gpu);
+        page::post_progress("render worker: starting WebGL2, fetching the scene…");
+        let gpu = Gpu::new(canvas)?;
+        watch_context_lost(&gpu)?;
+        let (scene, images) =
+            futures::try_join!(scene::fetch(base_url), textures::fetch(base_url))?;
         page::post_progress("compiling the materials…");
         let mut renderer = Renderer::new(
             gpu,
@@ -438,12 +438,12 @@ impl App {
             &stage::ORDER,
             images,
             scene.post,
-            stage::WORLD_WORDS,
             anti_alias,
         )
         .await?;
         page::post_progress("building the arena…");
         let stage = Stage::build(&mut renderer, &scene)?;
+        renderer.warm_up().await?;
         page::post_progress("starting render loop…");
 
         Ok(Self {
@@ -569,12 +569,11 @@ impl App {
         let canvas = &self.renderer.gpu.canvas;
         let (width, height) = (canvas.width() as f32, canvas.height() as f32);
         let dt = (dt_ms / 1000.0) as f32;
-        let updated = self
-            .stage
+        self.stage
             .update(&mut self.renderer, &self.slots, dt, height);
         let (view, eye) = camera::view(&self.scene, &self.slots, width / height.max(1.0));
         lap(Phase::Stage);
-        let drawn = updated.and_then(|()| self.renderer.draw(view, eye));
+        let drawn = self.renderer.draw(view, eye);
         lap(Phase::Render);
         match drawn {
             Ok(()) => {

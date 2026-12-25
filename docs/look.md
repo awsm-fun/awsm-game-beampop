@@ -14,7 +14,7 @@ What Beampop looks like, for everyone who makes something for it. The pictures i
   a haze over the picture.
 - **Everything is held by something:** the pole hangs from a trolley, the trolley from a bridge, the
   bridge runs on tracks along the glass. From any side, the bridge says where the pole is.
-- **Materials:** the balls, the floor and the metal mirror what is really there: `wgsl/common.wgsl`
+- **Materials:** the balls, the floor and the metal mirror what is really there: `glsl/common.glsl`
   traces it. On top of that every surface has a story: engraved chrome, cracked glaze, brushed plate
   with worn edges, painted stripes, etched glass, wet slabs with light lines in them.
 - **Epic when it counts:** the hall answers. A wave that starts or ends, a blast, a heart won or lost

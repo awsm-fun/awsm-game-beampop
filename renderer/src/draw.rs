@@ -3,42 +3,54 @@
 //! There is nothing between the materials and the GPU. Every object is one draw
 //! call into one HDR picture, nearest things first, so that what is hidden is
 //! never shaded; then the ones you can see through, furthest first. With
-//! anti-aliasing the samples live only while the pass runs, which is what makes
-//! it cheap on a phone.
+//! anti-aliasing the samples live only until they are resolved, which is what
+//! makes it cheap on a phone.
 
 use std::collections::HashMap;
 
 use awsm_renderer_settings::AaMode;
 use glam::{Mat4, Vec3, Vec4};
-use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuRenderPassEncoder, GpuRenderPipeline,
-    GpuShaderModule, GpuTexture, GpuTextureView, ImageBitmap,
+    ImageBitmap, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlFramebuffer, WebGlProgram,
+    WebGlRenderbuffer, WebGlTexture, WebGlVertexArrayObject,
 };
 
-use crate::gpu::{attachment, call, level, list, object, say, usage, Gpu};
+use crate::gpu::{self, list, say, Gpu};
 use crate::scene::Post;
 use crate::timing::{self, Timer};
 
 /// Brighter than white has to fit.
-const LIGHT: &str = "rgba16float";
+const LIGHT: u32 = Gl::RGBA16F;
 /// Reversed: 1 at the eye and 0 far away, where floats are finest.
-const DEPTH: &str = "depth32float";
-const CORNER_BYTES: u32 = 14 * 4;
-const INSTANCE_BYTES: u32 = 16 * 4;
-/// Every object's numbers start at a multiple of this.
+const DEPTH: u32 = Gl::DEPTH_COMPONENT32F;
+const SAMPLES: i32 = 4;
+const CORNER_FLOATS: &[i32] = &[3, 3, 2, 2, 4];
+const INSTANCE_FLOATS: &[i32] = &[4, 4, 4, 4];
+/// Every object's numbers start at a multiple of this: no GPU asks for more.
 const DRAW_BYTES: usize = 256;
 const DRAW_FLOATS: usize = DRAW_BYTES / 4;
+/// How much of that `Draw` in the shell takes.
+const DRAW_USED: i32 = 96;
 const BLOOM_LEVELS: u32 = 6;
 
-const SHELL: &str = include_str!("shell.wgsl");
-const COMMON: &str = include_str!("stage/wgsl/common.wgsl");
-const POST: &str = include_str!("post.wgsl");
+const VERSION: &str = "#version 300 es\n";
+const SHELL_VERTEX: &str = include_str!("shell.vert.glsl");
+const SHELL: &str = include_str!("shell.frag.glsl");
+const SHELL_END: &str = include_str!("shell.end.glsl");
+const COMMON: &str = include_str!("stage/glsl/common.glsl");
+const POST: &str = include_str!("post.glsl");
+/// One triangle over all of the target.
+const EVERYWHERE: &str = "
+void main() {
+    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+";
 
-/// A material: what it is made of. `wgsl` is the body of a function.
+/// A material: what it is made of. `glsl` is the body of a function.
 pub struct Look {
     pub name: &'static str,
-    pub wgsl: &'static str,
+    pub glsl: &'static str,
     /// You can see through it.
     pub blend: bool,
     pub double_sided: bool,
@@ -76,9 +88,8 @@ pub type MeshId = usize;
 pub type ObjectId = usize;
 
 struct Mesh {
-    corners: GpuBuffer,
-    indices: GpuBuffer,
-    count: u32,
+    shape: WebGlVertexArrayObject,
+    count: i32,
     middle: Vec3,
 }
 
@@ -90,35 +101,36 @@ struct Object {
 }
 
 struct Paint {
-    shader: GpuShaderModule,
-    textures: GpuBindGroup,
+    program: WebGlProgram,
+    textures: Vec<WebGlTexture>,
     blend: bool,
     double_sided: bool,
     instanced: bool,
-    /// By samples per pixel: 1 and 4.
-    pipelines: [Option<GpuRenderPipeline>; 2],
+}
+
+/// A picture that can be drawn to and read.
+struct Picture {
+    texture: WebGlTexture,
+    target: WebGlFramebuffer,
+    size: (i32, i32),
 }
 
 /// What depends on the size of the canvas and the anti-aliasing.
 struct Targets {
-    size: (u32, u32),
-    samples: u32,
-    textures: Vec<GpuTexture>,
-    light: GpuTextureView,
-    multisampled: Option<GpuTextureView>,
-    depth: GpuTextureView,
-    levels: Vec<GpuTextureView>,
-    /// What each step down reads, and each step up.
-    down: Vec<GpuBindGroup>,
-    up: Vec<GpuBindGroup>,
-    display: GpuBindGroup,
+    size: (i32, i32),
+    samples: i32,
+    light: Picture,
+    /// Where the scene is drawn: `light` itself, or the samples it is made of.
+    scene: WebGlFramebuffer,
+    renderbuffers: Vec<WebGlRenderbuffer>,
+    levels: Vec<Picture>,
 }
 
-struct PostPipelines {
-    bright: GpuRenderPipeline,
-    down: GpuRenderPipeline,
-    up: GpuRenderPipeline,
-    display: GpuRenderPipeline,
+struct PostPrograms {
+    bright: WebGlProgram,
+    down: WebGlProgram,
+    up: WebGlProgram,
+    display: WebGlProgram,
 }
 
 pub struct Renderer {
@@ -128,36 +140,26 @@ pub struct Renderer {
     order: Vec<usize>,
     meshes: Vec<Mesh>,
     objects: Vec<Object>,
-    layout: JsValue,
-    globals: GpuBindGroup,
-    world: GpuBuffer,
-    view: GpuBuffer,
-    draw_layout: GpuBindGroupLayout,
-    draws: GpuBuffer,
-    draw_group: Option<GpuBindGroup>,
+    world: WebGlBuffer,
+    view: WebGlBuffer,
+    draws: WebGlBuffer,
     draw_data: Vec<f32>,
-    instances: GpuBuffer,
-    instance_room: usize,
-    instance_count: u32,
-    post_layout: GpuBindGroupLayout,
-    post_numbers: GpuBuffer,
-    post: PostPipelines,
+    instances: WebGlBuffer,
+    instance_count: i32,
+    post_numbers: WebGlBuffer,
+    post: PostPrograms,
     settings: Post,
-    smooth: JsValue,
+    /// For drawing without a mesh.
+    nothing: WebGlVertexArrayObject,
     targets: Option<Targets>,
-    samples: u32,
+    samples: i32,
+    /// Whether everything was drawn once with one sample a pixel, and with more.
+    warm: [bool; 2],
     bloom: bool,
     timer: Option<Timer>,
 }
 
-/// The modes this renderer has, as samples per pixel.
-pub fn samples(mode: AaMode) -> u32 {
-    if mode == AaMode::Msaa {
-        4
-    } else {
-        1
-    }
-}
+type Counts = (u64, u64, u64);
 
 impl Renderer {
     /// Makes everything that `looks` need. `order`: the looks one cannot see
@@ -168,190 +170,98 @@ impl Renderer {
         order: &[usize],
         images: HashMap<&'static str, ImageBitmap>,
         settings: Post,
-        world_words: usize,
         aa: AaMode,
     ) -> Result<Self, String> {
-        let uniform = |binding: u32, visibility: u32, dynamic: bool| {
-            let buffer = object(&[
-                ("type", "uniform".into()),
-                ("hasDynamicOffset", dynamic.into()),
-            ]);
-            object(&[
-                ("binding", binding.into()),
-                ("visibility", visibility.into()),
-                ("buffer", buffer),
-            ])
+        let gl = &gpu.gl;
+        // Everything is on its way before the first is waited for: the driver
+        // compiles them side by side, if it can.
+        let mut compiling = Vec::new();
+        for look in looks {
+            let (vertex, fragment) = source(look);
+            let samplers = look.textures.iter().map(|(name, _)| format!("tex_{name}"));
+            compiling.push(gpu.compile(look.name, &vertex, &fragment, samplers.collect())?);
+        }
+        let step = |name: &'static str| {
+            let vertex = format!("{VERSION}{EVERYWHERE}");
+            let fragment = format!(
+                "{VERSION}{POST}\nvoid main() {{ bp_pixel_color = {name}(gl_FragCoord.xy); }}\n"
+            );
+            gpu.compile(
+                name,
+                &vertex,
+                &fragment,
+                vec!["source".into(), "glow".into()],
+            )
         };
-        let texture = |binding: u32| {
-            object(&[
-                ("binding", binding.into()),
-                ("visibility", usage::IN_FRAGMENT.into()),
-                ("texture", object(&[])),
-            ])
-        };
-        let sampler = |binding: u32| {
-            object(&[
-                ("binding", binding.into()),
-                ("visibility", usage::IN_FRAGMENT.into()),
-                ("sampler", object(&[])),
-            ])
-        };
-        let both = usage::IN_VERTEX | usage::IN_FRAGMENT;
-        let global_layout = gpu.group_layout(vec![
-            uniform(0, usage::IN_FRAGMENT, false),
-            uniform(1, usage::IN_VERTEX, false),
-            sampler(2),
-        ])?;
-        let texture_layout = gpu.group_layout(vec![texture(0), texture(1)])?;
-        let draw_layout = gpu.group_layout(vec![uniform(0, both, true)])?;
-        let post_layout = gpu.group_layout(vec![
-            texture(0),
-            sampler(1),
-            uniform(2, usage::IN_FRAGMENT, false),
-            texture(3),
-        ])?;
-        let layout = gpu.pipeline_layout(&[&global_layout, &texture_layout, &draw_layout]);
-        let post_pipelines = gpu.pipeline_layout(&[&post_layout]);
-
-        let make_sampler = |fields: &[(&str, JsValue)]| -> JsValue {
-            gpu.device
-                .create_sampler_with_descriptor(object(fields).unchecked_ref())
-                .into()
-        };
-        let linear = JsValue::from("linear");
-        let repeat = make_sampler(&[
-            ("addressModeU", "repeat".into()),
-            ("addressModeV", "repeat".into()),
-            ("magFilter", linear.clone()),
-            ("minFilter", linear.clone()),
-            ("mipmapFilter", linear.clone()),
-            ("maxAnisotropy", 8.into()),
-        ]);
-        let smooth = make_sampler(&[("magFilter", linear.clone()), ("minFilter", linear)]);
-
-        let world = gpu.buffer(world_words * 4, usage::UNIFORM | usage::COPY_DST)?;
-        let view = gpu.buffer(64, usage::UNIFORM | usage::COPY_DST)?;
-        let globals = gpu.group(
-            &global_layout,
-            vec![whole(&world), whole(&view), repeat.clone()],
+        let (bright, down, up, display) = (
+            step("bright")?,
+            step("down")?,
+            step("up")?,
+            step("display")?,
         );
-        let post_numbers = gpu.buffer(16, usage::UNIFORM | usage::COPY_DST)?;
-
-        // The post passes and the materials compile side by side.
-        let post_shader = gpu.shader("post", POST);
-        let step = |entry: &'static str, format: JsValue, blend: Option<JsValue>| {
-            fullscreen(&post_pipelines, &post_shader, entry, format, blend)
-        };
-        let add = {
-            let part = object(&[
-                ("srcFactor", "constant".into()),
-                ("dstFactor", "one".into()),
-            ]);
-            object(&[("color", part.clone()), ("alpha", part)])
-        };
-        let shaders: Vec<GpuShaderModule> = looks
-            .iter()
-            .map(|look| gpu.shader(look.name, &source(look)))
-            .collect();
-        let compile =
-            futures::future::try_join_all(looks.iter().zip(&shaders).map(|(look, shader)| {
-                gpu.pipeline(
-                    look.name,
-                    pipeline(
-                        look.blend,
-                        look.double_sided,
-                        look.instanced,
-                        shader,
-                        &layout,
-                        samples(aa),
-                    ),
-                )
-            }));
-        let (pipelines, bright, down, up, display, half) = futures::try_join!(
-            compile,
-            gpu.pipeline("bright", step("bright", LIGHT.into(), None)),
-            gpu.pipeline("down", step("down", LIGHT.into(), None)),
-            gpu.pipeline("up", step("up", LIGHT.into(), Some(add))),
-            gpu.pipeline("display", step("display", gpu.format.clone(), None)),
-            gpu.pipeline("half", step("half_size", "rgba8unorm".into(), None)),
-        )?;
 
         let mut textures = HashMap::new();
         for (name, image) in &images {
-            let half = Halver {
-                pipeline: &half,
-                layout: &post_layout,
-                sampler: &smooth,
-                numbers: &post_numbers,
-            };
-            textures.insert(*name, upload(&gpu, image, &half)?);
+            textures.insert(*name, upload(&gpu, image)?);
         }
-        let blank = gpu
-            .texture(&[
-                ("size", list([1, 1])),
-                ("format", "rgba8unorm".into()),
-                ("usage", usage::TEXTURE_BINDING.into()),
-            ])?
-            .create_view()
-            .map_err(|err| say(&err))?;
         let mut paints = Vec::new();
-        for ((look, shader), pipeline) in looks.iter().zip(shaders).zip(pipelines) {
-            let mut views = Vec::new();
-            for slot in 0..2 {
-                let view = match look.textures.get(slot) {
-                    Some((_, name)) => textures
-                        .get(name)
-                        .ok_or_else(|| format!("there is no texture {name}"))?,
-                    None => &blank,
-                };
-                views.push(view.into());
+        for (look, compiling) in looks.iter().zip(compiling) {
+            let mut its = Vec::new();
+            for (_, name) in look.textures {
+                let texture: Option<&WebGlTexture> = textures.get(name);
+                its.push(
+                    texture
+                        .ok_or_else(|| format!("there is no texture {name}"))?
+                        .clone(),
+                );
             }
-            let mut pipelines = [None, None];
-            pipelines[usize::from(samples(aa) > 1)] = Some(pipeline);
             paints.push(Paint {
-                shader,
-                textures: gpu.group(&texture_layout, views),
+                program: gpu.finish(compiling).await?,
+                textures: its,
                 blend: look.blend,
                 double_sided: look.double_sided,
                 instanced: look.instanced,
-                pipelines,
             });
         }
-        let draws = gpu.buffer(DRAW_BYTES, usage::UNIFORM | usage::COPY_DST)?;
-        let instances = gpu.buffer(INSTANCE_BYTES as usize, usage::VERTEX | usage::COPY_DST)?;
-        let timer = Timer::new(&gpu)?;
-        Ok(Self {
-            gpu,
+        let post = PostPrograms {
+            bright: gpu.finish(bright).await?,
+            down: gpu.finish(down).await?,
+            up: gpu.finish(up).await?,
+            display: gpu.finish(display).await?,
+        };
+
+        // What never changes. Everything else is set where it is needed.
+        gl.clear_color(0.0, 0.0, 0.0, 1.0);
+        gl.clear_depth(0.0);
+        gl.depth_func(Gl::GREATER);
+        gl.cull_face(Gl::BACK);
+
+        let nothing = gl
+            .create_vertex_array()
+            .ok_or_else(|| gpu.failed("a vertex array"))?;
+        let made = Self {
             paints,
             order: order.to_vec(),
             meshes: Vec::new(),
             objects: Vec::new(),
-            layout,
-            globals,
-            world,
-            view,
-            draw_layout,
-            draws,
-            draw_group: None,
+            world: gpu.buffer()?,
+            view: gpu.buffer()?,
+            draws: gpu.buffer()?,
             draw_data: Vec::new(),
-            instances,
-            instance_room: 1,
+            instances: gpu.buffer()?,
             instance_count: 0,
-            post_layout,
-            post_numbers,
-            post: PostPipelines {
-                bright,
-                down,
-                up,
-                display,
-            },
+            post_numbers: gpu.buffer()?,
+            post,
             settings,
-            smooth,
+            nothing,
             targets: None,
-            samples: samples(aa),
+            samples: samples(&gpu, aa),
+            warm: [false; 2],
             bloom: true,
-            timer,
-        })
+            timer: Timer::new(&gpu),
+            gpu,
+        };
+        Ok(made)
     }
 
     // ── What there is ──
@@ -363,13 +273,35 @@ impl Renderer {
             low = low.min(at);
             high = high.max(at);
         }
+        let gl = &self.gpu.gl;
+        let shape = gl
+            .create_vertex_array()
+            .ok_or_else(|| self.gpu.failed("a mesh"))?;
+        gl.bind_vertex_array(Some(&shape));
+        self.gpu.filled(Gl::ARRAY_BUFFER, &data.corners)?;
+        self.attributes(0, CORNER_FLOATS, 0);
+        self.gpu.filled(Gl::ELEMENT_ARRAY_BUFFER, &data.indices)?;
+        gl.bind_vertex_array(None);
         self.meshes.push(Mesh {
-            corners: self.gpu.filled(&data.corners, usage::VERTEX)?,
-            indices: self.gpu.filled(&data.indices, usage::INDEX)?,
-            count: data.indices.len() as u32,
+            shape,
+            count: data.indices.len() as i32,
             middle: (low + high) * 0.5,
         });
         Ok(self.meshes.len() - 1)
+    }
+
+    /// The bound buffer's floats, one attribute after the other. `every`: 1 for
+    /// one step an instance.
+    fn attributes(&self, first: u32, floats: &[i32], every: u32) {
+        let gl = &self.gpu.gl;
+        let stride = floats.iter().sum::<i32>() * 4;
+        let mut offset = 0;
+        for (place, count) in (first..).zip(floats) {
+            gl.enable_vertex_attrib_array(place);
+            gl.vertex_attrib_pointer_with_i32(place, *count, Gl::FLOAT, false, stride, offset);
+            gl.vertex_attrib_divisor(place, every);
+            offset += count * 4;
+        }
     }
 
     pub fn object(&mut self, mesh: MeshId, look: usize, shown: bool) -> ObjectId {
@@ -380,9 +312,15 @@ impl Renderer {
             model: Mat4::IDENTITY,
         });
         self.draw_data.resize(self.objects.len() * DRAW_FLOATS, 0.0);
+        if self.paints[look].instanced {
+            let gl = &self.gpu.gl;
+            gl.bind_vertex_array(Some(&self.meshes[mesh].shape));
+            gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.instances));
+            self.attributes(CORNER_FLOATS.len() as u32, INSTANCE_FLOATS, 1);
+            gl.bind_vertex_array(None);
+        }
         let id = self.objects.len() - 1;
         self.place(id, Mat4::IDENTITY);
-        self.draw_group = None; // its buffer has to grow
         id
     }
 
@@ -401,28 +339,23 @@ impl Renderer {
     }
 
     /// This frame's world block (stage/world.rs).
-    pub fn set_world(&self, words: &[u32]) {
-        self.gpu.write(&self.world, words);
+    pub fn set_world(&self, rows: &[Vec4]) {
+        self.gpu.write(Gl::UNIFORM_BUFFER, &self.world, rows);
     }
 
-    pub fn set_instances(&mut self, instances: &[Instance]) -> Result<(), String> {
-        if instances.len() > self.instance_room {
-            self.instance_room = instances.len().next_power_of_two();
-            self.instances = self.gpu.buffer(
-                self.instance_room * INSTANCE_BYTES as usize,
-                usage::VERTEX | usage::COPY_DST,
-            )?;
-        }
-        self.instance_count = instances.len() as u32;
+    pub fn set_instances(&mut self, instances: &[Instance]) {
+        self.instance_count = instances.len() as i32;
         if !instances.is_empty() {
-            self.gpu.write(&self.instances, instances);
+            self.gpu.write(Gl::ARRAY_BUFFER, &self.instances, instances);
         }
-        Ok(())
     }
 
     pub fn set_bloom(&mut self, on: bool) {
         self.bloom = on;
-        self.write_post();
+        // Only its numbers change: they are written for the pictures there are.
+        if let Some(targets) = &self.targets {
+            self.write_post(targets.levels.len());
+        }
     }
 
     pub fn anti_aliasing(&self) -> AaMode {
@@ -435,33 +368,51 @@ impl Renderer {
 
     /// Whether changing to `mode` has to compile first.
     pub fn compiles(&self, mode: AaMode) -> bool {
-        let slot = usize::from(samples(mode) > 1);
-        self.paints
-            .iter()
-            .any(|paint| paint.pipelines[slot].is_none())
+        !self.warm[usize::from(samples(&self.gpu, mode) > 1)]
     }
 
     pub async fn set_anti_aliasing(&mut self, mode: AaMode) -> Result<(), String> {
-        let count = samples(mode);
-        let slot = usize::from(count > 1);
-        if self.compiles(mode) {
-            let compile = self.paints.iter().map(|p| {
-                let descriptor = pipeline(
-                    p.blend,
-                    p.double_sided,
-                    p.instanced,
-                    &p.shader,
-                    &self.layout,
-                    count,
-                );
-                self.gpu.pipeline("of a material", descriptor)
-            });
-            let pipelines = futures::future::try_join_all(compile).await?;
-            for (paint, pipeline) in self.paints.iter_mut().zip(pipelines) {
-                paint.pipelines[slot] = Some(pipeline);
-            }
+        let before = self.samples;
+        self.samples = samples(&self.gpu, mode);
+        let done = self.warm_up().await;
+        if done.is_err() {
+            self.samples = before;
         }
-        self.samples = count;
+        done
+    }
+
+    /// Draws one object of every look into a tiny picture, and the bloom, and
+    /// waits for that. A driver may do the last part of its compiling only when
+    /// a program is first used with what it draws to: without this the first
+    /// ball that bursts would stop the game for a moment.
+    pub async fn warm_up(&mut self) -> Result<(), String> {
+        let slot = usize::from(self.samples > 1);
+        if self.warm[slot] {
+            return Ok(());
+        }
+        let tiny = Targets::new(&self.gpu, (8, 8), self.samples)?;
+        self.gpu.write(
+            Gl::UNIFORM_BUFFER,
+            &self.view,
+            &Mat4::IDENTITY.to_cols_array(),
+        );
+        self.gpu
+            .write(Gl::UNIFORM_BUFFER, &self.draws, &self.draw_data);
+        self.write_post(tiny.levels.len());
+        let looks = 0..self.paints.len();
+        let one = looks.filter_map(|look| self.objects.iter().position(|o| o.look == look));
+        let one: Vec<ObjectId> = one.collect();
+        if self.instance_count == 0 {
+            self.set_instances(&[bytemuck::Zeroable::zeroed()]);
+        }
+        self.scene(&tiny, &one);
+        self.glow(&tiny);
+        self.display(&tiny);
+        self.gpu.settle().await;
+        self.gpu.complain("while warming up");
+        tiny.delete(&self.gpu);
+        self.targets = None; // the bloom's numbers were for the tiny picture
+        self.warm[slot] = true;
         Ok(())
     }
 
@@ -469,271 +420,232 @@ impl Renderer {
 
     /// `view`: from the world to the screen. `eye`: where it is seen from.
     pub fn draw(&mut self, view: Mat4, eye: Vec3) -> Result<(), String> {
-        self.fit()?;
-        self.gpu.write(&self.view, &view.to_cols_array());
-        if self.draw_group.is_none() {
-            self.draws = self
-                .gpu
-                .buffer(self.draw_data.len() * 4, usage::UNIFORM | usage::COPY_DST)?;
-            let one = object(&[
-                ("buffer", (&self.draws).into()),
-                ("size", (DRAW_BYTES as u32).into()),
-            ]);
-            self.draw_group = Some(self.gpu.group(&self.draw_layout, vec![one]));
+        if self.gpu.lost() {
+            return Ok(()); // the page hears of it from render.rs
         }
-        self.gpu.write(&self.draws, &self.draw_data);
+        let targets = self.fit()?;
+        self.gpu
+            .write(Gl::UNIFORM_BUFFER, &self.view, &view.to_cols_array());
+        self.gpu
+            .write(Gl::UNIFORM_BUFFER, &self.draws, &self.draw_data);
+        let list = self.in_order(eye);
 
-        let screen = self.gpu.screen()?;
-        let encoder = self.gpu.device.create_command_encoder();
-        if let Some(timer) = &mut self.timer {
-            timer.begin();
+        let mut timer = self.timer.take();
+        if let Some(timer) = &mut timer {
+            timer.begin_frame(&self.gpu.gl);
         }
-        let Some(targets) = &self.targets else {
-            return Err("there is nothing to draw to".into());
-        };
-        let begin = |color: JsValue, depth: Option<JsValue>, times: Option<JsValue>| {
-            let mut fields = vec![("colorAttachments", list([color]))];
-            fields.extend(depth.map(|depth| ("depthStencilAttachment", depth)));
-            fields.extend(times.map(|times| ("timestampWrites", times)));
-            encoder
-                .begin_render_pass(object(&fields).unchecked_ref())
-                .map_err(|err| say(&err))
-        };
-        let times = |pass: usize, starts: bool, ends: bool| {
-            self.timer
-                .as_ref()
-                .and_then(|timer| timer.writes(pass, starts, ends))
-        };
-
-        // The scene.
-        let depth = object(&[
-            ("view", (&targets.depth).into()),
-            ("depthClearValue", 0.into()),
-            ("depthLoadOp", "clear".into()),
-            ("depthStoreOp", "discard".into()),
-        ]);
-        let color = match &targets.multisampled {
-            Some(samples) => attachment(samples, Some(&targets.light), true),
-            None => attachment(&targets.light, None, true),
-        };
-        let pass = begin(color, Some(depth), times(timing::SCENE, true, true))?;
-        let scene = self.draw_scene(&pass, eye)?;
-        pass.end();
-
-        // Bloom: down the levels and up again.
-        let mut bloom = (0, 0, 0);
-        if self.bloom {
-            let steps = targets.levels.len() * 2 - 1;
-            let mut step = |pipeline: &GpuRenderPipeline, group, to, clear| {
-                let i = bloom.0 as usize;
-                let times = times(timing::BLOOM, i == 0, i + 1 == steps);
-                let times = times.filter(|_| i == 0 || i + 1 == steps);
-                let pass = begin(attachment(to, None, clear), None, times)?;
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, Some(group));
-                let scatter = f64::from(self.settings.scatter);
-                call(
-                    &pass,
-                    "setBlendConstant",
-                    &[list([scatter, scatter, scatter, 1.0])],
-                )?;
-                pass.draw(3);
-                pass.end();
-                bloom = (bloom.0 + 1, bloom.1 + 1, bloom.2 + 1);
-                Ok::<_, String>(())
-            };
-            for (i, level) in targets.levels.iter().enumerate() {
-                let pipeline = if i == 0 {
-                    &self.post.bright
-                } else {
-                    &self.post.down
-                };
-                step(pipeline, &targets.down[i], level, true)?;
+        let mut timed = |pass: usize, draw: &dyn Fn() -> Counts| {
+            if let Some(timer) = &mut timer {
+                timer.begin(&self.gpu.gl, pass);
             }
-            for i in (0..targets.levels.len() - 1).rev() {
-                step(&self.post.up, &targets.up[i], &targets.levels[i], false)?;
+            let counts = draw();
+            if let Some(timer) = &mut timer {
+                timer.end(&self.gpu.gl, pass);
             }
+            counts
+        };
+        let scene = timed(timing::SCENE, &|| self.scene(&targets, &list));
+        let bloom = if self.bloom {
+            timed(timing::BLOOM, &|| self.glow(&targets))
+        } else {
+            (0, 0, 0)
+        };
+        let display = timed(timing::DISPLAY, &|| self.display(&targets));
+        if let Some(timer) = &mut timer {
+            timer.end_frame();
         }
-
-        let times = times(timing::DISPLAY, true, true);
-        let pass = begin(attachment(&screen, None, true), None, times)?;
-        pass.set_pipeline(&self.post.display);
-        pass.set_bind_group(0, Some(&targets.display));
-        pass.draw(3);
-        pass.end();
-
-        if let Some(timer) = &self.timer {
-            timer.resolve(&encoder);
-        }
-        self.gpu.queue.submit(&[encoder.finish()]);
-        timing::count([scene, bloom, (1, 1, 1)]);
-        if let Some(timer) = &mut self.timer {
-            timer.read(self.bloom);
+        self.timer = timer;
+        self.targets = Some(targets);
+        timing::count([scene, bloom, display]);
+        if cfg!(debug_assertions) {
+            self.gpu.complain("while drawing a frame");
         }
         Ok(())
     }
 
-    fn draw_scene(
-        &self,
-        pass: &GpuRenderPassEncoder,
-        eye: Vec3,
-    ) -> Result<(u64, u64, u64), String> {
-        let slot = usize::from(self.samples > 1);
-        let away = |object: &Object| {
+    /// What is shown, in the order to draw it.
+    fn in_order(&self, eye: Vec3) -> Vec<ObjectId> {
+        let away = |id: &ObjectId| {
+            let object = &self.objects[*id];
             let middle = self.meshes[object.mesh].middle;
             object.model.transform_point3(middle).distance_squared(eye)
         };
         let shown = |look: usize| {
-            self.objects
-                .iter()
-                .enumerate()
-                .filter(move |(_, object)| object.shown && object.look == look)
+            let objects = self.objects.iter().enumerate();
+            let its = objects.filter(move |(_, object)| object.shown && object.look == look);
+            its.map(|(id, _)| id)
         };
-        let mut list: Vec<(usize, &Object)> = Vec::new();
+        let mut list: Vec<ObjectId> = Vec::new();
         for look in &self.order {
             let from = list.len();
             list.extend(shown(*look));
-            list[from..].sort_by(|a, b| away(a.1).total_cmp(&away(b.1)));
+            list[from..].sort_by(|a, b| away(a).total_cmp(&away(b)));
         }
         let from = list.len();
         for (look, _) in self.paints.iter().enumerate().filter(|(_, p)| p.blend) {
             list.extend(shown(look));
         }
-        list[from..].sort_by(|a, b| away(b.1).total_cmp(&away(a.1)));
+        list[from..].sort_by(|a, b| away(b).total_cmp(&away(a)));
+        list
+    }
 
-        let Some(draws_of_all) = &self.draw_group else {
-            return Ok((1, 0, 0)); // draw() has just made it
-        };
-        pass.set_bind_group(0, Some(&self.globals));
+    /// Draws the objects of `list` into `targets.light`.
+    fn scene(&self, targets: &Targets, list: &[ObjectId]) -> Counts {
+        let gl = &self.gpu.gl;
+        gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&targets.scene));
+        gl.viewport(0, 0, targets.size.0, targets.size.1);
+        gl.enable(Gl::DEPTH_TEST);
+        gl.depth_mask(true);
+        gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
+        // Light over what is behind it.
+        gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
+        gl.bind_buffer_base(Gl::UNIFORM_BUFFER, gpu::WORLD, Some(&self.world));
+        gl.bind_buffer_base(Gl::UNIFORM_BUFFER, gpu::VIEW, Some(&self.view));
+
         let (mut look, mut mesh) = (usize::MAX, usize::MAX);
         let (mut draws, mut instances) = (0, 0);
-        for (id, object) in list {
+        for id in list {
+            let object = &self.objects[*id];
             let paint = &self.paints[object.look];
             if object.look != look {
                 look = object.look;
-                let Some(pipeline) = &paint.pipelines[slot] else {
-                    continue;
-                };
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, Some(&paint.textures));
-                if paint.instanced {
-                    pass.set_vertex_buffer(1, Some(&self.instances));
+                gl.use_program(Some(&paint.program));
+                for (unit, texture) in (Gl::TEXTURE0..).zip(&paint.textures) {
+                    gl.active_texture(unit);
+                    gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
                 }
+                set(gl, Gl::BLEND, paint.blend);
+                gl.depth_mask(!paint.blend);
+                set(gl, Gl::CULL_FACE, !paint.double_sided);
             }
             let shape = &self.meshes[object.mesh];
             if object.mesh != mesh {
                 mesh = object.mesh;
-                pass.set_vertex_buffer(0, Some(&shape.corners));
-                pass.set_index_buffer(&shape.indices, web_sys::GpuIndexFormat::Uint32);
+                gl.bind_vertex_array(Some(&shape.shape));
             }
-            let offset = list_of_one((id * DRAW_BYTES) as u32);
-            call(
-                pass,
-                "setBindGroup",
-                &[2.into(), draws_of_all.into(), offset],
-            )?;
+            gl.bind_buffer_range_with_i32_and_i32(
+                Gl::UNIFORM_BUFFER,
+                gpu::DRAW,
+                Some(&self.draws),
+                (id * DRAW_BYTES) as i32,
+                DRAW_USED,
+            );
             let count = if paint.instanced {
                 self.instance_count
             } else {
                 1
             };
             if count > 0 {
-                pass.draw_indexed_with_instance_count(shape.count, count);
+                let (triangles, int) = (Gl::TRIANGLES, Gl::UNSIGNED_INT);
+                if paint.instanced {
+                    gl.draw_elements_instanced_with_i32(triangles, shape.count, int, 0, count);
+                } else {
+                    gl.draw_elements_with_i32(triangles, shape.count, int, 0);
+                }
                 draws += 1;
-                instances += u64::from(count);
+                instances += count as u64;
             }
         }
-        Ok((1, draws, instances))
+        gl.bind_vertex_array(None);
+        // Only the picture is needed: a phone never has to write the depth and
+        // the samples to memory.
+        forget(gl, Gl::FRAMEBUFFER, &[Gl::DEPTH_ATTACHMENT]);
+        if targets.samples > 1 {
+            let (w, h) = targets.size;
+            gl.bind_framebuffer(Gl::DRAW_FRAMEBUFFER, Some(&targets.light.target));
+            let (color, nearest) = (Gl::COLOR_BUFFER_BIT, Gl::NEAREST);
+            gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, color, nearest);
+            forget(gl, Gl::READ_FRAMEBUFFER, &[Gl::COLOR_ATTACHMENT0]);
+        }
+        (1, draws, instances)
     }
 
-    /// Makes the pictures it draws to, when the canvas or the anti-aliasing is
+    /// Bloom: down the levels and up again.
+    fn glow(&self, targets: &Targets) -> Counts {
+        let gl = &self.gpu.gl;
+        self.start_post();
+        let mut steps = 0;
+        let mut step = |program, source: &Picture, other: &Picture, to: &Picture| {
+            self.fill(program, [source, other], Some(&to.target), to.size);
+            steps += 1;
+        };
+        let levels = &targets.levels;
+        // What a level is made from.
+        let above = |i: usize| match i {
+            0 => &targets.light,
+            _ => &levels[i - 1],
+        };
+        for (i, level) in levels.iter().enumerate() {
+            let program = match i {
+                0 => &self.post.bright,
+                _ => &self.post.down,
+            };
+            step(program, above(i), above(i), level);
+        }
+        let scatter = self.settings.scatter;
+        gl.enable(Gl::BLEND);
+        gl.blend_color(scatter, scatter, scatter, 1.0);
+        gl.blend_func(Gl::CONSTANT_COLOR, Gl::ONE);
+        for i in (0..levels.len() - 1).rev() {
+            step(&self.post.up, &levels[i + 1], above(i), &levels[i]);
+        }
+        gl.disable(Gl::BLEND);
+        (steps, steps, steps)
+    }
+
+    /// To the canvas.
+    fn display(&self, targets: &Targets) -> Counts {
+        self.start_post();
+        let pictures = [&targets.light, &targets.levels[0]];
+        self.fill(&self.post.display, pictures, None, targets.size);
+        (1, 1, 1)
+    }
+
+    fn start_post(&self) {
+        let gl = &self.gpu.gl;
+        gl.disable(Gl::DEPTH_TEST);
+        gl.disable(Gl::CULL_FACE);
+        gl.disable(Gl::BLEND);
+        gl.bind_vertex_array(Some(&self.nothing));
+        gl.bind_buffer_base(Gl::UNIFORM_BUFFER, gpu::POST, Some(&self.post_numbers));
+    }
+
+    /// Every pixel of `target`, from two pictures.
+    fn fill(
+        &self,
+        program: &WebGlProgram,
+        pictures: [&Picture; 2],
+        target: Option<&WebGlFramebuffer>,
+        size: (i32, i32),
+    ) {
+        let gl = &self.gpu.gl;
+        gl.bind_framebuffer(Gl::FRAMEBUFFER, target);
+        gl.viewport(0, 0, size.0, size.1);
+        gl.use_program(Some(program));
+        for (unit, picture) in (Gl::TEXTURE0..).zip(pictures) {
+            gl.active_texture(unit);
+            gl.bind_texture(Gl::TEXTURE_2D, Some(&picture.texture));
+        }
+        gl.draw_arrays(Gl::TRIANGLES, 0, 3);
+    }
+
+    /// The pictures to draw to: new ones when the canvas or the anti-aliasing is
     /// not what they were made for.
-    fn fit(&mut self) -> Result<(), String> {
-        let size = (self.gpu.canvas.width(), self.gpu.canvas.height());
-        if let Some(targets) = &self.targets {
+    fn fit(&mut self) -> Result<Targets, String> {
+        let gl = &self.gpu.gl;
+        let size = (gl.drawing_buffer_width(), gl.drawing_buffer_height());
+        if let Some(targets) = self.targets.take() {
             if targets.size == size && targets.samples == self.samples {
-                return Ok(());
+                return Ok(targets);
             }
+            targets.delete(&self.gpu);
         }
-        if let Some(old) = self.targets.take() {
-            for texture in old.textures {
-                texture.destroy();
-            }
-        }
-        let gpu = &self.gpu;
-        let mut textures = Vec::new();
-        let mut make = |(w, h): (u32, u32), format: &str, samples: u32, levels: u32, read: bool| {
-            let read = if read { usage::TEXTURE_BINDING } else { 0 };
-            let texture = gpu.texture(&[
-                ("size", list([w, h])),
-                ("format", format.into()),
-                ("sampleCount", samples.into()),
-                ("mipLevelCount", levels.into()),
-                ("usage", (usage::RENDER_ATTACHMENT | read).into()),
-            ])?;
-            textures.push(texture.clone());
-            Ok::<_, String>(texture)
-        };
-        let whole_view = |texture: GpuTexture| texture.create_view().map_err(|err| say(&err));
-        let light = whole_view(make(size, LIGHT, 1, 1, true)?)?;
-        let multisampled = match self.samples {
-            1 => None,
-            samples => Some(whole_view(make(size, LIGHT, samples, 1, false)?)?),
-        };
-        let depth = whole_view(make(size, DEPTH, self.samples, 1, false)?)?;
-
-        // Every level is its own texture: one can't be read and drawn to at once.
-        let mut levels = Vec::new();
-        let (mut w, mut h) = (size.0.div_ceil(2).max(1), size.1.div_ceil(2).max(1));
-        let count = (32 - w.max(h).leading_zeros()).clamp(1, BLOOM_LEVELS);
-        for _ in 0..count {
-            levels.push(whole_view(make((w, h), LIGHT, 1, 1, true)?)?);
-            (w, h) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
-        }
-        let group = |source: &GpuTextureView, other: &GpuTextureView| {
-            gpu.group(
-                &self.post_layout,
-                vec![
-                    source.into(),
-                    self.smooth.clone(),
-                    whole(&self.post_numbers),
-                    other.into(),
-                ],
-            )
-        };
-        // The second texture of `up` only says a size: what the level it draws
-        // to was made from.
-        let down = (0..levels.len())
-            .map(|i| {
-                let source = if i == 0 { &light } else { &levels[i - 1] };
-                group(source, source)
-            })
-            .collect();
-        let up = (0..levels.len() - 1)
-            .map(|i| {
-                let made_from = if i == 0 { &light } else { &levels[i - 1] };
-                group(&levels[i + 1], made_from)
-            })
-            .collect();
-        let display = group(&light, &levels[0]);
-        self.targets = Some(Targets {
-            size,
-            samples: self.samples,
-            textures,
-            light,
-            multisampled,
-            depth,
-            levels,
-            down,
-            up,
-            display,
-        });
-        self.write_post();
-        Ok(())
+        let targets = Targets::new(&self.gpu, size, self.samples)?;
+        self.write_post(targets.levels.len());
+        Ok(targets)
     }
 
-    fn write_post(&self) {
-        let levels = self.targets.as_ref().map_or(1, |t| t.levels.len());
+    fn write_post(&self, levels: usize) {
         let weights: f32 = (0..levels)
             .map(|i| self.settings.scatter.powi(i as i32))
             .sum();
@@ -748,223 +660,183 @@ impl Renderer {
             intensity,
             self.settings.exposure.exp2(),
         ];
-        self.gpu.write(&self.post_numbers, &numbers);
+        self.gpu
+            .write(Gl::UNIFORM_BUFFER, &self.post_numbers, &numbers);
     }
 }
 
-fn list_of_one(value: u32) -> JsValue {
-    list([value])
-}
-
-fn whole(buffer: &GpuBuffer) -> JsValue {
-    object(&[("buffer", buffer.into())])
-}
-
-/// A material's whole shader.
-fn source(look: &Look) -> String {
-    let mut code = String::from(SHELL);
-    code.push_str(COMMON);
-    for (slot, (name, _)) in look.textures.iter().enumerate() {
-        // The see-through ones are flat: the browser's own filtering is right.
-        let sample = if look.blend {
-            format!("textureSample(bp_texture_{slot}, bp_sampler, uv)")
-        } else {
-            format!("textureSampleGrad(bp_texture_{slot}, bp_sampler, uv, bp_dx, bp_dy)")
-        };
-        code.push_str(&format!(
-            "\nfn material_sample_{name}(m: MaterialData, uv: vec2<f32>) -> vec4<f32> {{\n    \
-             return {sample};\n}}\n"
-        ));
-    }
-    let output = if look.blend {
-        "TransparentShadingOutput"
+/// The modes this renderer has, as samples per pixel.
+fn samples(gpu: &Gpu, mode: AaMode) -> i32 {
+    if mode == AaMode::Msaa && gpu.multisamples {
+        SAMPLES
     } else {
-        "OpaqueShadingOutput"
-    };
-    let light = match (look.blend, look.instanced) {
-        (true, _) => "light.color",
-        (false, true) => "vec4<f32>(light.color * pixel.color.rgb, 1.0)",
-        (false, false) => "vec4<f32>(light.color, 1.0)",
-    };
-    code.push_str(&format!(
-        "\nfn bp_shade(input: ShadingInput) -> {output} {{\n{}\n}}\n\
-         @fragment\n\
-         fn pixel(pixel: Pixel, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {{\n    \
-         let light = bp_shade(bp_input(pixel, front));\n    return {light};\n}}\n",
-        look.wgsl
-    ));
-    code
-}
-
-fn pipeline(
-    blend: bool,
-    double_sided: bool,
-    instanced: bool,
-    shader: &GpuShaderModule,
-    layout: &JsValue,
-    samples: u32,
-) -> JsValue {
-    let attributes = |first: u32, sizes: &[u32]| {
-        let mut offset = 0;
-        let made = sizes.iter().enumerate().map(|(i, size)| {
-            let attribute = object(&[
-                ("shaderLocation", (first + i as u32).into()),
-                ("offset", offset.into()),
-                ("format", format!("float32x{size}").into()),
-            ]);
-            offset += size * 4;
-            attribute
-        });
-        list(made.collect::<Vec<_>>())
-    };
-    let mut buffers = vec![object(&[
-        ("arrayStride", CORNER_BYTES.into()),
-        ("attributes", attributes(0, &[3, 3, 2, 2, 4])),
-    ])];
-    if instanced {
-        buffers.push(object(&[
-            ("arrayStride", INSTANCE_BYTES.into()),
-            ("stepMode", "instance".into()),
-            ("attributes", attributes(5, &[4, 4, 4, 4])),
-        ]));
+        1
     }
-    let mut target = vec![("format", JsValue::from(LIGHT))];
-    if blend {
-        let over = object(&[
-            ("srcFactor", "one".into()),
-            ("dstFactor", "one-minus-src-alpha".into()),
-        ]);
-        target.push(("blend", object(&[("color", over.clone()), ("alpha", over)])));
+}
+
+fn set(gl: &Gl, what: u32, on: bool) {
+    if on {
+        gl.enable(what);
+    } else {
+        gl.disable(what);
     }
-    object(&[
-        ("layout", layout.clone()),
-        (
-            "vertex",
-            object(&[
-                ("module", shader.into()),
-                (
-                    "entryPoint",
-                    if instanced {
-                        "corner_of_many"
-                    } else {
-                        "corner"
-                    }
-                    .into(),
-                ),
-                ("buffers", list(buffers)),
-            ]),
-        ),
-        (
-            "fragment",
-            object(&[
-                ("module", shader.into()),
-                ("entryPoint", "pixel".into()),
-                ("targets", list([object(&target)])),
-            ]),
-        ),
-        (
-            "primitive",
-            object(&[
-                ("topology", "triangle-list".into()),
-                (
-                    "cullMode",
-                    if double_sided { "none" } else { "back" }.into(),
-                ),
-            ]),
-        ),
-        (
-            "depthStencil",
-            object(&[
-                ("format", DEPTH.into()),
-                ("depthWriteEnabled", (!blend).into()),
-                ("depthCompare", "greater".into()),
-            ]),
-        ),
-        ("multisample", object(&[("count", samples.into())])),
-    ])
 }
 
-/// A pipeline that fills its target.
-fn fullscreen(
-    layout: &JsValue,
-    shader: &GpuShaderModule,
-    entry: &str,
-    format: JsValue,
-    blend: Option<JsValue>,
-) -> JsValue {
-    let mut target = vec![("format", format)];
-    target.extend(blend.map(|blend| ("blend", blend)));
-    object(&[
-        ("layout", layout.clone()),
-        (
-            "vertex",
-            object(&[
-                ("module", shader.into()),
-                ("entryPoint", "everywhere".into()),
-            ]),
-        ),
-        (
-            "fragment",
-            object(&[
-                ("module", shader.into()),
-                ("entryPoint", entry.into()),
-                ("targets", list([object(&target)])),
-            ]),
-        ),
-    ])
+/// Nobody reads these any more.
+fn forget(gl: &Gl, target: u32, attachments: &[u32]) {
+    // It is only a hint, and fails for nothing but a wrong list.
+    let _ = gl.invalidate_framebuffer(target, &list(attachments.iter().copied()));
 }
 
-/// What it takes to make a texture's smaller sizes.
-struct Halver<'a> {
-    pipeline: &'a GpuRenderPipeline,
-    layout: &'a GpuBindGroupLayout,
-    sampler: &'a JsValue,
-    numbers: &'a GpuBuffer,
+impl Picture {
+    fn new(gpu: &Gpu, size: (i32, i32)) -> Result<Self, String> {
+        let gl = &gpu.gl;
+        let texture = gl.create_texture().ok_or_else(|| gpu.failed("a picture"))?;
+        gl.bind_texture(Gl::TEXTURE_2D, Some(&texture));
+        gl.tex_storage_2d(Gl::TEXTURE_2D, 1, LIGHT, size.0, size.1);
+        for (name, value) in [
+            (Gl::TEXTURE_MIN_FILTER, Gl::LINEAR),
+            (Gl::TEXTURE_MAG_FILTER, Gl::LINEAR),
+            (Gl::TEXTURE_WRAP_S, Gl::CLAMP_TO_EDGE),
+            (Gl::TEXTURE_WRAP_T, Gl::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameteri(Gl::TEXTURE_2D, name, value as i32);
+        }
+        let target = gl
+            .create_framebuffer()
+            .ok_or_else(|| gpu.failed("a framebuffer"))?;
+        gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&target));
+        gl.framebuffer_texture_2d(
+            Gl::FRAMEBUFFER,
+            Gl::COLOR_ATTACHMENT0,
+            Gl::TEXTURE_2D,
+            Some(&texture),
+            0,
+        );
+        Ok(Self {
+            texture,
+            target,
+            size,
+        })
+    }
+
+    fn delete(&self, gl: &Gl) {
+        gl.delete_framebuffer(Some(&self.target));
+        gl.delete_texture(Some(&self.texture));
+    }
 }
 
-fn upload(gpu: &Gpu, image: &ImageBitmap, half: &Halver<'_>) -> Result<GpuTextureView, String> {
+impl Targets {
+    fn new(gpu: &Gpu, size: (i32, i32), samples: i32) -> Result<Self, String> {
+        let gl = &gpu.gl;
+        gl.active_texture(Gl::TEXTURE0);
+        let light = Picture::new(gpu, size)?;
+        let mut renderbuffers = Vec::new();
+        let mut attach = |place: u32, format: u32| {
+            let buffer = gl
+                .create_renderbuffer()
+                .ok_or_else(|| gpu.failed("a renderbuffer"))?;
+            let kind = Gl::RENDERBUFFER;
+            gl.bind_renderbuffer(kind, Some(&buffer));
+            // No samples at all is what WebGL calls one a pixel.
+            let count = if samples > 1 { samples } else { 0 };
+            gl.renderbuffer_storage_multisample(kind, count, format, size.0, size.1);
+            gl.framebuffer_renderbuffer(Gl::FRAMEBUFFER, place, kind, Some(&buffer));
+            renderbuffers.push(buffer);
+            Ok::<_, String>(())
+        };
+        let scene = if samples > 1 {
+            let scene = gl
+                .create_framebuffer()
+                .ok_or_else(|| gpu.failed("a framebuffer"))?;
+            gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&scene));
+            attach(Gl::COLOR_ATTACHMENT0, LIGHT)?;
+            scene
+        } else {
+            light.target.clone()
+        };
+        attach(Gl::DEPTH_ATTACHMENT, DEPTH)?;
+        let status = gl.check_framebuffer_status(Gl::FRAMEBUFFER);
+        if status != Gl::FRAMEBUFFER_COMPLETE && !gpu.lost() {
+            return Err(format!(
+                "this GPU can't draw to a picture of {} x {} with {samples} samples ({status:#06x})",
+                size.0, size.1
+            ));
+        }
+
+        // Every level is its own texture: one can't be read and drawn to at once.
+        let mut levels = Vec::new();
+        let half = |side: i32| ((side + 1) / 2).max(1);
+        let (mut w, mut h) = (half(size.0), half(size.1));
+        let count = (32 - (w.max(h) as u32).leading_zeros()).clamp(1, BLOOM_LEVELS);
+        for _ in 0..count {
+            levels.push(Picture::new(gpu, (w, h))?);
+            (w, h) = (half(w), half(h));
+        }
+        Ok(Self {
+            size,
+            samples,
+            light,
+            scene,
+            renderbuffers,
+            levels,
+        })
+    }
+
+    fn delete(&self, gpu: &Gpu) {
+        let gl = &gpu.gl;
+        if self.samples > 1 {
+            gl.delete_framebuffer(Some(&self.scene));
+        }
+        for buffer in &self.renderbuffers {
+            gl.delete_renderbuffer(Some(buffer));
+        }
+        self.light.delete(gl);
+        for level in &self.levels {
+            level.delete(gl);
+        }
+    }
+}
+
+/// A material's two shaders.
+fn source(look: &Look) -> (String, String) {
+    let mut start = String::from(VERSION);
+    if look.blend {
+        start += "#define SEE_THROUGH\n";
+    }
+    if look.instanced {
+        start += "#define INSTANCED\n";
+    }
+    let textures = look.textures.iter();
+    let textures: String = textures
+        .map(|(name, _)| format!("uniform sampler2D tex_{name};\n"))
+        .collect();
+    let material = look.glsl;
+    (
+        format!("{start}{SHELL_VERTEX}"),
+        format!(
+            "{start}{SHELL}{COMMON}{textures}\n\
+             vec4 bp_shade(Surface surface) {{\n{material}\n}}\n{SHELL_END}"
+        ),
+    )
+}
+
+/// A texture that repeats, with its smaller sizes.
+fn upload(gpu: &Gpu, image: &ImageBitmap) -> Result<WebGlTexture, String> {
+    let gl = &gpu.gl;
     let (w, h) = (image.width(), image.height());
     let levels = 32 - w.max(h).leading_zeros();
-    let texture = gpu.texture(&[
-        ("size", list([w, h])),
-        ("format", "rgba8unorm".into()),
-        ("mipLevelCount", levels.into()),
-        (
-            "usage",
-            (usage::TEXTURE_BINDING | usage::TEXTURE_COPY_DST | usage::RENDER_ATTACHMENT).into(),
-        ),
-    ])?;
-    call(
-        &gpu.queue,
-        "copyExternalImageToTexture",
-        &[
-            object(&[("source", image.into())]),
-            object(&[("texture", (&texture).into())]),
-            list([w, h]),
-        ],
-    )?;
-    let encoder = gpu.device.create_command_encoder();
-    for mip in 1..levels {
-        let source = level(&texture, mip - 1)?;
-        let group = gpu.group(
-            half.layout,
-            vec![
-                (&source).into(),
-                half.sampler.clone(),
-                whole(half.numbers),
-                (&source).into(),
-            ],
-        );
-        let target = level(&texture, mip)?;
-        let descriptor = object(&[("colorAttachments", list([attachment(&target, None, true)]))]);
-        let pass = encoder
-            .begin_render_pass(descriptor.unchecked_ref())
-            .map_err(|err| say(&err))?;
-        pass.set_pipeline(half.pipeline);
-        pass.set_bind_group(0, Some(&group));
-        pass.draw(3);
-        pass.end();
-    }
-    gpu.queue.submit(&[encoder.finish()]);
-    texture.create_view().map_err(|err| say(&err))
+    let texture = gl.create_texture().ok_or_else(|| gpu.failed("a texture"))?;
+    let kind = Gl::TEXTURE_2D;
+    gl.bind_texture(kind, Some(&texture));
+    gl.tex_storage_2d(kind, levels as i32, Gl::RGBA8, w as i32, h as i32);
+    let (rgba, byte) = (Gl::RGBA, Gl::UNSIGNED_BYTE);
+    gl.tex_sub_image_2d_with_u32_and_u32_and_image_bitmap(kind, 0, 0, 0, rgba, byte, image)
+        .map_err(|err| say(&err))?;
+    // Their sides are powers of two, so each smaller pixel is the mean of four.
+    gl.generate_mipmap(kind);
+    let smooth = Gl::LINEAR_MIPMAP_LINEAR as i32;
+    gl.tex_parameteri(kind, Gl::TEXTURE_MIN_FILTER, smooth);
+    gpu.filter_slants();
+    Ok(texture)
 }

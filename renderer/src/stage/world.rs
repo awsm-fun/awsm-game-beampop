@@ -1,7 +1,7 @@
-//! The world block: this frame's state as the WGSL sees it.
+//! The world block: this frame's state as the shaders see it.
 //!
 //! Every material reads these vec4s from one uniform buffer (`bp_world`). The
-//! readers are the `bp_*` functions in `wgsl/common.wgsl`; the layout is here
+//! readers are the `bp_*` functions in `glsl/common.glsl`; the layout is here
 //! and there, and nowhere else. Change them together.
 
 use glam::{Quat, Vec3, Vec4};
@@ -15,18 +15,16 @@ const SPIN: usize = 72;
 const RIPPLE: usize = 104;
 const RIPPLE_B: usize = 128;
 const MODE: usize = RIPPLE_B + RIPPLES;
-pub const VEC4S: usize = MODE + 1;
+const VEC4S: usize = MODE + 1;
 
 pub struct World {
     rows: Vec<Vec4>,
-    words: Vec<u32>,
 }
 
 impl World {
     pub fn new() -> Self {
         let mut world = Self {
             rows: vec![Vec4::ZERO; VEC4S],
-            words: vec![0; VEC4S * 4],
         };
         for i in 0..RIPPLES {
             world.no_ripple(i);
@@ -79,7 +77,7 @@ impl World {
         self.rows[SPIN + i] = Vec4::from(spin);
     }
 
-    /// `age` runs from 0 to 1. `plane`: see `bp_plane_uv` in common.wgsl.
+    /// `age` runs from 0 to 1. `plane`: see `bp_plane_uv` in common.glsl.
     pub fn ripple(&mut self, i: usize, at: Vec3, age: f32, plane: f32, size: f32, kind: f32) {
         self.rows[RIPPLE + i] = at.extend(age);
         self.rows[RIPPLE_B + i] = Vec4::new(plane, size, kind, i as f32 * 0.37);
@@ -90,11 +88,7 @@ impl World {
         self.rows[RIPPLE_B + i] = Vec4::new(-9.0, 0.0, 0.0, 0.0);
     }
 
-    pub fn words(&mut self) -> &[u32] {
-        let (words, _) = self.words.as_chunks_mut::<4>();
-        for (row, words) in self.rows.iter().zip(words) {
-            *words = row.to_array().map(f32::to_bits);
-        }
-        &self.words
+    pub fn rows(&self) -> &[Vec4] {
+        &self.rows
     }
 }

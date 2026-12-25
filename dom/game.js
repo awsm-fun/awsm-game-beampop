@@ -24,7 +24,7 @@ export const GAME_NAME = 'Beampop';
 
 // Every localStorage key the page uses starts with this prefix: localStorage
 // is shared by everything on the same origin.
-export const STORAGE_PREFIX = 'beampop_raw_';
+export const STORAGE_PREFIX = 'beampop_gl_';
 
 // KeyboardEvent.code → bridge key. Codes name physical keys, so W A S D sit in
 // the same place on every keyboard layout. Escape and Enter are not here: the

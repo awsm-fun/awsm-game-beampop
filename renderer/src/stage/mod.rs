@@ -7,7 +7,7 @@
 //!
 //! * [`world`]: this frame's state as one block of numbers, which every
 //!   material reads;
-//! * [`LOOKS`] and `wgsl/`: the materials;
+//! * [`LOOKS`] and `glsl/`: the materials;
 //! * [`shapes`]: the meshes;
 //! * [`textures`]: the masks the materials read;
 //! * [`sparks`]: the splinters.
@@ -28,9 +28,6 @@ use crate::bridge::{bridge_hash, Fx};
 use crate::draw::{Look, MeshData, Numbers, ObjectId, Renderer};
 use crate::scene::Scene;
 use crate::slots::Slots;
-
-/// How long the world block is.
-pub const WORLD_WORDS: usize = world::VEC4S * 4;
 
 /// The pose slots, as docs/design.md has them. Balls are 0 to 31.
 const SLOT_POLE: usize = 32;
@@ -66,7 +63,7 @@ mod fx {
 pub const LOOKS: [Look; 11] = [
     Look {
         name: "ball",
-        wgsl: include_str!("wgsl/ball.wgsl"),
+        glsl: include_str!("glsl/ball.glsl"),
         blend: false,
         double_sided: false,
         instanced: false,
@@ -74,7 +71,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "floor",
-        wgsl: include_str!("wgsl/floor.wgsl"),
+        glsl: include_str!("glsl/floor.glsl"),
         blend: false,
         double_sided: false,
         instanced: false,
@@ -82,7 +79,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "solid",
-        wgsl: include_str!("wgsl/solid.wgsl"),
+        glsl: include_str!("glsl/solid.glsl"),
         blend: false,
         double_sided: false,
         instanced: false,
@@ -90,7 +87,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "backdrop",
-        wgsl: include_str!("wgsl/backdrop.wgsl"),
+        glsl: include_str!("glsl/backdrop.glsl"),
         blend: false,
         double_sided: false,
         instanced: false,
@@ -98,7 +95,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "spark",
-        wgsl: include_str!("wgsl/spark.wgsl"),
+        glsl: include_str!("glsl/spark.glsl"),
         blend: false,
         double_sided: false,
         instanced: true,
@@ -106,7 +103,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "glass",
-        wgsl: include_str!("wgsl/glass.wgsl"),
+        glsl: include_str!("glsl/glass.glsl"),
         blend: true,
         double_sided: true,
         instanced: false,
@@ -114,7 +111,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "beam",
-        wgsl: include_str!("wgsl/beam.wgsl"),
+        glsl: include_str!("glsl/beam.glsl"),
         blend: true,
         double_sided: false,
         instanced: false,
@@ -122,7 +119,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "bubble",
-        wgsl: include_str!("wgsl/bubble.wgsl"),
+        glsl: include_str!("glsl/bubble.glsl"),
         blend: true,
         double_sided: false,
         instanced: false,
@@ -130,7 +127,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "burst",
-        wgsl: include_str!("wgsl/burst.wgsl"),
+        glsl: include_str!("glsl/burst.glsl"),
         blend: true,
         double_sided: false,
         instanced: false,
@@ -138,7 +135,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "hall",
-        wgsl: include_str!("wgsl/hall.wgsl"),
+        glsl: include_str!("glsl/hall.glsl"),
         blend: false,
         double_sided: false,
         instanced: false,
@@ -146,7 +143,7 @@ pub const LOOKS: [Look; 11] = [
     },
     Look {
         name: "neon",
-        wgsl: include_str!("wgsl/neon.wgsl"),
+        glsl: include_str!("glsl/neon.glsl"),
         blend: true,
         double_sided: false,
         instanced: false,
@@ -228,7 +225,7 @@ struct Shell {
 
 #[derive(Clone, Copy)]
 struct ShellLife {
-    /// Which look in `burst.wgsl`.
+    /// Which look in `burst.glsl`.
     kind: f32,
     ink: Vec3,
     at: Vec3,
@@ -360,6 +357,8 @@ impl Stage {
             live: None,
         });
         let shells = shells.collect();
+        // Something to warm up with.
+        renderer.set_world(world.rows());
 
         Ok(Self {
             ground,
@@ -575,7 +574,7 @@ impl Stage {
     fn ripple(&mut self, at: Vec3, normal: Vec3, size: f32, kind: f32, life: f32) {
         let side = |v: f32, low: f32, high: f32| if v < 0.0 { low } else { high };
         let n = normal.abs();
-        // Which side of the box: see bp_plane_uv in common.wgsl. The normal
+        // Which side of the box: see bp_plane_uv in common.glsl. The normal
         // points into the arena, the side is where it was hit.
         let plane = if n.x > n.y && n.x > n.z {
             side(at.x, 0.0, 1.0)
@@ -653,13 +652,7 @@ impl Stage {
     }
 
     /// Shows this frame. After [`Slots::apply`].
-    pub fn update(
-        &mut self,
-        renderer: &mut Renderer,
-        slots: &Slots,
-        dt: f32,
-        height: f32,
-    ) -> Result<(), String> {
+    pub fn update(&mut self, renderer: &mut Renderer, slots: &Slots, dt: f32, height: f32) {
         // A tab that was hidden comes back with a long frame.
         let dt = dt.clamp(0.0, 0.1);
         self.time = (self.time + dt) % 3600.0;
@@ -698,9 +691,8 @@ impl Stage {
         self.update_balls(renderer, slots);
         self.update_ripples(dt);
         self.update_shells(renderer, dt);
-        self.sparks.update(renderer, dt)?;
-        renderer.set_world(self.world.words());
-        Ok(())
+        self.sparks.update(renderer, dt);
+        renderer.set_world(self.world.rows());
     }
 
     fn update_pole(&mut self, renderer: &mut Renderer, slots: &Slots, quick: f32) {

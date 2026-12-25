@@ -13,10 +13,10 @@ the balls it touches, and keep them off the rest of the pole. Five waves, a boss
 | Esc | pause |
 | M | sound on and off |
 
-It needs a browser with WebGPU. The rules are in [docs/design.md](docs/design.md).
+It needs a browser with WebGL2. The rules are in [docs/design.md](docs/design.md).
 
 It runs on three threads that share one block of memory: a C app has the rules, a Rust worker draws
-with WebGPU directly, and a plain JavaScript page has the menus and the input. It began as
+with WebGL2 directly, and a plain JavaScript page has the menus and the input. It began as
 [awsm-template-simple-multithreaded-c](https://github.com/awsm-fun/awsm-template-simple-multithreaded-c).
 
 ## The rules the code must keep
@@ -28,22 +28,39 @@ with WebGPU directly, and a plain JavaScript page has the menus and the input. I
 - The game never draws and the stage never decides. What the stage makes up (rings, splinters)
   never goes back to the game.
 - The size of the arena is the scale of the node `Arena` in `scene.toml`, and nowhere else.
-- Every line the shaders draw is at least a pixel wide (`bp_line` in `wgsl/common.wgsl`), so that
+- Every line the shaders draw is at least a pixel wide (`bp_line` in `glsl/common.glsl`), so that
   nothing flickers.
 
 ## How it is drawn
 
 The arena is a box, some spheres and a pole, so a view ray can be tested against all of it exactly.
-`wgsl/common.wgsl` does that, and every material uses it: the chrome balls, the wet floor and the
+`glsl/common.glsl` does that, and every material uses it: the chrome balls, the wet floor and the
 metal mirror what is really there, also what is outside the picture. The neon and the beam are worked
 out along the view ray as well, which keeps them smooth at any distance. Six small textures of masks
 add the wear, made by `tools/textures.py`. All meshes are made when the game starts.
 
 There is no engine. `renderer/src/draw.rs` draws everything in one pass into one HDR picture, one
 draw call an object, solid things first and nearest first; then bloom, then the way to the screen
-(`post.wgsl`). A material is the body of a function, wrapped by `shell.wgsl`. This branch is the
-counterpart of the version built on [awsm-renderer](https://github.com/awsm-fun/awsm-renderer), with
-the same page, rules, materials and look.
+(`post.glsl`). A material is the body of a function, wrapped by `shell.frag.glsl`.
+
+This branch is one of several counterparts with the same page, rules, materials and look: one built on
+[awsm-renderer](https://github.com/awsm-fun/awsm-renderer), one with plain WebGPU, and this one with
+plain WebGL2, to compare them fairly. The shaders are GLSL ES 3.00, carried over by hand from the WGSL
+of the WebGPU version, function by function and in the same order. A translator such as naga would keep
+them in step by itself, but what it writes has neither the names nor the comments, and nobody could
+work on it. So a change to the look has to be made in both.
+
+| It uses, if it is there | Without it |
+| --- | --- |
+| `EXT_color_buffer_float` or `EXT_color_buffer_half_float` | It can't draw light brighter than white, so it says so and stops. This is the only one it needs |
+| `EXT_clip_control` | Depth is as fine as usual, instead of finest far away |
+| `EXT_texture_filter_anisotropic` | The floor's textures blur earlier in the distance |
+| `KHR_parallel_shader_compile` | The shaders still compile side by side where the driver does that, but the worker stands still while it waits for them. The page doesn't |
+| `EXT_disjoint_timer_query_webgl2` | The stats panel shows `n/a` for the GPU, and the resolution follows the frame rate alone |
+| Four samples a pixel in 16-bit float pictures | The options offer no anti-aliasing |
+
+A debug build (`task dev`) asks WebGL for errors after every frame; a release build only once, when it
+has drawn everything for the first time. `tools/cloud/shot.mjs` asks in every frame of any build.
 
 ## How it sounds
 
@@ -75,7 +92,7 @@ hint for any that is missing.
 | clang-format (optional, for `task fmt`) | `brew install clang-format` | |
 
 The wasm-bindgen CLI must match the `wasm-bindgen` version in
-`renderer/Cargo.lock` exactly (`task setup` prints it). You also need a browser with WebGPU. No git
+`renderer/Cargo.lock` exactly (`task setup` prints it). You also need a browser with WebGL2. No git
 submodules.
 
 ```sh
@@ -91,7 +108,7 @@ release are separate). CI runs on Ubuntu.
 ```mermaid
 flowchart LR
     DOM["main thread: dom/<br/>plain JavaScript"]
-    REN["render worker: renderer/<br/>Rust, WebGPU"]
+    REN["render worker: renderer/<br/>Rust, WebGL2"]
     APP["app worker: app/<br/>C23, Emscripten"]
     subgraph BLOCK["bridge block, in the app's shared WebAssembly.Memory"]
         CLOCK["header: handshake, frame clock, section table"]
@@ -133,7 +150,7 @@ per frame.
 app/src/game/                 every rule: balls, pole, waves, score, camera (C)
 app/src/runtime/              the step loop, and bridge.h: the contract between the threads
 app/tests/                    tests, and a bot that plays the game (test_bot.c)
-renderer/src/stage/           the look: meshes, WGSL materials, textures, effects (Rust)
+renderer/src/stage/           the look: meshes, GLSL materials, textures, effects (Rust)
 renderer/src/                 start-up, the frame loop, drawing (draw.rs), the bridge's other side
 dom/game.js, dom/ui/          title, HUD, menus, input (plain JavaScript)
 dom/audio/                    what sounds when; mix.js has every level of the mix
@@ -208,8 +225,8 @@ going. `printf` from C shows in the browser console as `[app] …`.
 Variables: `RELOAD=page` (reload instead of swap), `OPEN=` (no browser),
 `PORT=9000`.
 
-A hot-swapped app starts from scratch: the new one gets the scene as `scene.toml` has it. The WebGPU
-device and the page stay, and so do effects that are still running.
+A hot-swapped app starts from scratch: the new one gets the scene as `scene.toml` has it. The WebGL
+context and the page stay, and so do effects that are still running.
 
 | Task | What it does |
 | --- | --- |

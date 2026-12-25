@@ -89,7 +89,7 @@ impl Sparks {
         }
     }
 
-    pub fn update(&mut self, renderer: &mut Renderer, dt: f32) -> Result<(), String> {
+    pub fn update(&mut self, renderer: &mut Renderer, dt: f32) {
         self.instances.clear();
         for s in &mut self.splinters {
             if s.age >= s.life {
@@ -127,6 +127,6 @@ impl Sparks {
                 ink: ink.clamp(Vec3::ZERO, Vec3::ONE).extend(1.0),
             });
         }
-        renderer.set_instances(&self.instances)
+        renderer.set_instances(&self.instances);
     }
 }

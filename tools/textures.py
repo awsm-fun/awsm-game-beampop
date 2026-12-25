@@ -2,7 +2,7 @@
 """Makes the stage's textures: python3 tools/textures.py (needs numpy and Pillow).
 
 Nothing here is a picture of something: each channel is a mask or a height that
-a material in renderer/src/stage/wgsl/ reads. All of them tile. They are our own
+a material in renderer/src/stage/glsl/ reads. All of them tile. They are our own
 work, made from numbers, so there is no licence to keep track of.
 
   floor-shape   normal x, normal y, how deep a gap or crack is    4 m a tile

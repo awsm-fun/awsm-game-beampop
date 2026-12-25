@@ -1,24 +1,25 @@
-//! How long the GPU takes, from timestamps around the passes, for the stats
-//! panel and the resolution tuner.
+//! How long the GPU takes, pass by pass, for the stats panel and the resolution
+//! tuner. Only where there is `EXT_disjoint_timer_query_webgl2`: elsewhere the
+//! panel says that it has no GPU time, and the tuner goes by the frame rate.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::collections::VecDeque;
 
 use awsm_renderer_stats::{PassTotals, ScopeTotal, TimingSource};
-use js_sys::BigUint64Array;
-use wasm_bindgen::prelude::*;
-use web_sys::{GpuBuffer, GpuCommandEncoder, GpuQuerySet};
+use web_sys::{WebGl2RenderingContext as Gl, WebGlQuery};
 
-use crate::gpu::{call, object, say, usage, wait, Gpu};
+use crate::gpu::Gpu;
 
 pub const PASSES: [&str; 3] = ["Scene", "Bloom", "Display"];
 pub const SCENE: usize = 0;
 pub const BLOOM: usize = 1;
 pub const DISPLAY: usize = 2;
 
-const STAMPS: u32 = PASSES.len() as u32 * 2;
-/// Readings under way at once: they come back a few frames late.
+/// Frames under way at once: their times come back a few frames late.
 const RING: usize = 4;
+/// `EXT_disjoint_timer_query_webgl2`.
+const TIME_ELAPSED: u32 = 0x88BF;
+const GPU_DISJOINT: u32 = 0x8FBB;
 
 #[derive(Clone, Copy, Default)]
 struct Totals {
@@ -80,123 +81,100 @@ pub fn count(passes: [(u64, u64, u64); PASSES.len()]) {
     });
 }
 
+/// One frame's queries, and which of them it used.
+#[derive(Default)]
 struct Reading {
-    buffer: GpuBuffer,
-    busy: Rc<Cell<bool>>,
+    queries: [Option<WebGlQuery>; PASSES.len()],
+    used: [bool; PASSES.len()],
 }
 
 pub struct Timer {
-    queries: GpuQuerySet,
-    resolved: GpuBuffer,
-    ring: Vec<Reading>,
-    /// The one this frame writes to.
-    current: Option<usize>,
+    /// Not used by any frame now.
+    free: Vec<Reading>,
+    /// Oldest first.
+    waiting: VecDeque<Reading>,
+    /// This frame's.
+    current: Option<Reading>,
 }
 
 impl Timer {
-    pub fn new(gpu: &Gpu) -> Result<Option<Self>, String> {
-        if !gpu.timing {
-            return Ok(None);
-        }
-        let descriptor = object(&[("type", "timestamp".into()), ("count", STAMPS.into())]);
-        let queries = gpu
-            .device
-            .create_query_set(descriptor.unchecked_ref())
-            .map_err(|err| say(&err))?;
-        let size = STAMPS as usize * 8;
-        let resolved = gpu.buffer(size, usage::QUERY_RESOLVE | usage::COPY_SRC)?;
-        let ring = (0..RING)
-            .map(|_| {
-                Ok(Reading {
-                    buffer: gpu.buffer(size, usage::MAP_READ | usage::COPY_DST)?,
-                    busy: Rc::default(),
-                })
-            })
-            .collect::<Result<_, String>>()?;
-        Ok(Some(Self {
-            queries,
-            resolved,
-            ring,
+    pub fn new(gpu: &Gpu) -> Option<Self> {
+        gpu.timing.then(|| Self {
+            free: (0..RING).map(|_| Reading::default()).collect(),
+            waiting: VecDeque::new(),
             current: None,
-        }))
+        })
     }
 
-    pub fn begin(&mut self) {
-        self.current = self.ring.iter().position(|reading| !reading.busy.get());
-    }
-
-    /// The `timestampWrites` of a render pass that starts or ends `pass`.
-    pub fn writes(&self, pass: usize, starts: bool, ends: bool) -> Option<JsValue> {
-        self.current?;
-        let mut fields = vec![("querySet", JsValue::from(&self.queries))];
-        if starts {
-            fields.push(("beginningOfPassWriteIndex", (pass as u32 * 2).into()));
+    /// Before a frame: takes in the times that have come back.
+    pub fn begin_frame(&mut self, gl: &Gl) {
+        // Something else had the GPU, or its clock changed: all of it is void.
+        let void =
+            !self.waiting.is_empty() && gl.get_parameter(GPU_DISJOINT).is_ok_and(|v| v.is_truthy());
+        while let Some(reading) = self.waiting.front() {
+            if !void {
+                // They come back in order, so the last one says it for all.
+                let queries = reading.queries.iter().zip(reading.used);
+                let last = queries.filter_map(|(query, used)| query.as_ref().filter(|_| used));
+                let Some(last) = last.last() else { break };
+                let available = gl.get_query_parameter(last, Gl::QUERY_RESULT_AVAILABLE);
+                if !available.is_truthy() {
+                    break;
+                }
+                let time = |pass: usize| {
+                    let query = reading.queries[pass].as_ref()?;
+                    let time = gl.get_query_parameter(query, Gl::QUERY_RESULT).as_f64()?;
+                    Some(time / 1e6)
+                };
+                add(std::array::from_fn(|pass| {
+                    reading.used[pass].then(|| time(pass)).flatten()
+                }));
+            }
+            self.free.extend(self.waiting.pop_front());
         }
-        if ends {
-            fields.push(("endOfPassWriteIndex", (pass as u32 * 2 + 1).into()));
-        }
-        Some(object(&fields))
+        self.current = self.free.pop().map(|reading| Reading {
+            used: Default::default(),
+            ..reading
+        });
     }
 
-    pub fn resolve(&self, encoder: &GpuCommandEncoder) {
-        let Some(current) = self.current else { return };
-        encoder.resolve_query_set_with_u32(&self.queries, 0, STAMPS, &self.resolved, 0);
-        // The two buffers are the same size.
-        let _ = call(
-            encoder,
-            "copyBufferToBuffer",
-            &[
-                (&self.resolved).into(),
-                0.into(),
-                (&self.ring[current].buffer).into(),
-                0.into(),
-                (STAMPS * 8).into(),
-            ],
-        );
-    }
-
-    /// After the submit. `bloom`: whether that pass ran in this frame.
-    pub fn read(&mut self, bloom: bool) {
-        let Some(current) = self.current.take() else {
+    /// Only one pass can be timed at a time.
+    pub fn begin(&mut self, gl: &Gl, pass: usize) {
+        let Some(reading) = &mut self.current else {
             return;
         };
-        let reading = &self.ring[current];
-        let (buffer, busy) = (reading.buffer.clone(), reading.busy.clone());
-        busy.set(true);
-        wasm_bindgen_futures::spawn_local(async move {
-            let mapped = call(&buffer, "mapAsync", &[1.into()]);
-            if let Ok(promise) = mapped {
-                if wait::<JsValue>(promise.unchecked_into()).await.is_ok() {
-                    if let Ok(range) = buffer.get_mapped_range() {
-                        add(&BigUint64Array::new(&range).to_vec(), bloom);
-                    }
-                    buffer.unmap();
-                }
-            }
-            busy.set(false);
-        });
+        let query = &mut reading.queries[pass];
+        if query.is_none() {
+            *query = gl.create_query();
+        }
+        if let Some(query) = query {
+            gl.begin_query(TIME_ELAPSED, query);
+            reading.used[pass] = true;
+        }
+    }
+
+    pub fn end(&mut self, gl: &Gl, pass: usize) {
+        if self.current.as_ref().is_some_and(|r| r.used[pass]) {
+            gl.end_query(TIME_ELAPSED);
+        }
+    }
+
+    pub fn end_frame(&mut self) {
+        self.waiting.extend(self.current.take());
     }
 }
 
-fn add(stamps: &[u64], bloom: bool) {
-    // A GPU that changes its clock may count backwards: that reading is void.
-    let span = |from: usize, to: usize| {
-        let (from, to) = (stamps[from], stamps[to]);
-        (to >= from).then(|| (to - from) as f64 / 1e6)
-    };
-    let Some(frame) = span(0, DISPLAY * 2 + 1) else {
-        return;
-    };
+/// A frame's times in milliseconds. A pass that didn't run has none.
+fn add(passes: [Option<f64>; PASSES.len()]) {
+    let frame: f64 = passes.iter().flatten().sum();
     if frame > 5000.0 {
         return;
     }
     let mut totals = TOTALS.get();
     totals.frame_ms += frame;
     totals.frames += 1;
-    for (pass, total) in totals.pass_ms.iter_mut().enumerate() {
-        if pass != BLOOM || bloom {
-            *total += span(pass * 2, pass * 2 + 1).unwrap_or(0.0);
-        }
+    for (total, ms) in totals.pass_ms.iter_mut().zip(passes) {
+        *total += ms.unwrap_or(0.0);
     }
     TOTALS.set(totals);
 }

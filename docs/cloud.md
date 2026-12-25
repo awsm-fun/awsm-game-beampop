@@ -26,7 +26,7 @@ environment can't start from another container. About every two days the setup r
 | --- | --- | --- |
 | `build` | Task, Trunk, and Rust for wasm | `task build` |
 | `emscripten` | What the templates in C need as well | `emcc --version` |
-| `webgpu` | A Chrome that draws the app without a GPU | `ls /opt/webgpu/chrome` |
+| `webgpu` | A Chrome that draws the app without a GPU, with WebGL2 or WebGPU | `ls /opt/webgpu/chrome` |
 | `blender` | Blender, for `tools/art` | `task art:doctor` says `Blender  tested` |
 
 A part that fails is left out, and the session still starts. To see why it failed, run that part

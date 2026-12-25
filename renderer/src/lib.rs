@@ -5,7 +5,7 @@
 //! * the page (`dom/`, JavaScript) owns the DOM and the input;
 //! * the app (`app/`, C) owns all state and logic, and publishes what the
 //!   world looks like after every fixed simulation step;
-//! * this crate draws it, with WebGPU, on an `OffscreenCanvas`.
+//! * this crate draws it, with WebGL2, on an `OffscreenCanvas`.
 //!
 //! The renderer holds no application state of its own. At the start of each
 //! frame it stores the frame's time in the shared "bridge block" and wakes the
@@ -25,7 +25,7 @@
 //! * [`render`] — start-up, the frame loop, attach / detach.
 //! * [`scene`] — loading the scene, its named nodes and its camera.
 //! * [`slots`] — which scene node each pose slot drives (`CMD_BIND`).
-//! * [`gpu`] — the device, and making things with it.
+//! * [`gpu`] — the WebGL2 context, buffers and programs.
 //! * [`draw`] — the passes of a frame: the scene, bloom, the screen.
 //! * [`timing`] — how long those take.
 //! * [`stage`] — the game's look: its meshes, materials and effects.

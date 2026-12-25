@@ -41,7 +41,7 @@ In order. Get each one right before spending effort on the next.
 ## A lot from a little
 
 - **Generate instead of downloading.** Noise, dirt, puddles, grain and clouds can all be a
-  few lines of shader (custom WGSL materials).
+  few lines of shader (custom GLSL materials).
 - **Tile, then break it up.** One small tiling texture, blended by noise, vertex
   colours and world position, covers a large floor without visible repeats.
 - **Bake what doesn't move.** Occlusion and bounced light in one small shared map.

@@ -28,8 +28,8 @@ vars:
   # rejects the first instruction it does not expect. This is exactly the set
   # stable rustc turns on by default for wasm32-unknown-unknown (check with
   # `rustc --print cfg --target wasm32-unknown-unknown`), plus the two
-  # sub-features LLVM implies with them. Every browser that has WebGPU has all
-  # of these. `--all-features` is deliberately not used: it would also let
+  # sub-features LLVM implies with them. Every browser that has WebGL2 in a
+  # worker has all of these. `--all-features` is deliberately not used: it would also let
   # wasm-opt emit things (threads, GC, …) that no flag here asked for.
   RENDERER_WASM_FEATURES: >-
     --enable-bulk-memory
@@ -102,17 +102,14 @@ tasks:
     cmds:
       # The two assignments apply to this one command and win over whatever
       # the caller's environment holds:
-      #   RUSTFLAGS         an environment RUSTFLAGS REPLACES the rustflags in
-      #                     renderer/.cargo/config.toml, and without the cfg
-      #                     set there the WebGPU bindings do not exist. So the
-      #                     cfg is added to whatever RUSTFLAGS already holds.
-      #                     The remap keeps your home folder's path out of the
-      #                     wasm, where rustc writes it with every source file.
+      #   RUSTFLAGS         added to whatever it already holds: the remap keeps
+      #                     your home folder's path out of the wasm, where rustc
+      #                     writes it with every source file.
       #   CARGO_TARGET_DIR  the `bindgen` task below reads cargo's output from
       #                     renderer/target; pin it there even if the caller
       #                     redirects cargo's target directory globally.
       - >-
-        RUSTFLAGS="${RUSTFLAGS:-} --cfg=web_sys_unstable_apis --remap-path-prefix=$HOME=home"
+        RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=home"
         CARGO_TARGET_DIR="{{.RENDERER_SRC}}/target"
         cargo {{.ARGS}}
 

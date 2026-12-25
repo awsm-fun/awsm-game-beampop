@@ -99,14 +99,14 @@ function main() {
   }
   const oldBrowser = {
     title: 'This browser is missing a piece',
-    help: 'Beampop is drawn with WebGPU. A current Chrome, Edge or Safari has it: try one of those, or update this one.',
+    help: 'Beampop is drawn with WebGL2. A current Chrome, Edge, Firefox or Safari has it: try one of those, or update this one.',
   };
   if (!('transferControlToOffscreen' in HTMLCanvasElement.prototype)) {
     fatal('No OffscreenCanvas: the browser cannot hand the canvas to a worker.', oldBrowser);
     return;
   }
-  if (!('gpu' in navigator)) {
-    fatal('No WebGPU: navigator.gpu is missing.', oldBrowser);
+  if (typeof WebGL2RenderingContext === 'undefined') {
+    fatal('No WebGL2: WebGL2RenderingContext is missing.', oldBrowser);
     return;
   }
 
@@ -172,7 +172,7 @@ function main() {
       case 'error':
         showError('renderer', msg.message);
         break;
-      // The WebGPU device is gone (a driver reset, say) and drawing has
+      // The WebGL context is gone (a driver reset, say) and drawing has
       // stopped; only a reload brings it back.
       case 'gpu-lost':
         showError('renderer', `the graphics device was lost (${msg.reason}): reload the page`);

@@ -3,9 +3,9 @@
 //!
 //! On a first visit most of the start-up is downloading: the bundle's pack
 //! blobs are most of the bytes. Fetched from here, they would only start once
-//! this module is compiled, the GPU device made and `scene.toml` fetched and
+//! this module is compiled, the WebGL context made and `scene.toml` fetched and
 //! parsed; started by the worker's script, they download while all of that
-//! happens (only once WebGPU has found an adapter: a browser that cannot run
+//! happens (only once there is a WebGL2 context: a browser that cannot run
 //! the renderer does not download the bundle). The script keeps them by
 //! absolute URL behind `self.takeEarlyAsset(url)`, a promise of the bytes (a
 //! `Uint8Array`) or of `undefined`; [`take`] collects one. Each is handed over
