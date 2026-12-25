@@ -17,7 +17,7 @@ Read it first.
 | The rules | [docs/design.md](docs/design.md), with the tables the three parts share |
 | Sound | Two audio editor projects, `media/live/audio/effects/` and `media/live/audio/music/`. The mix is `dom/audio/mix.js`. What each sound is for: [docs/sound.md](docs/sound.md) |
 | The look | [docs/look.md](docs/look.md) |
-| `main` | Every push to it is published on GitHub Pages at once |
+| Publishing | Nothing is published from this repo yet. The game will be deployed to awsm.fun |
 
 ## Who does what
 
@@ -73,7 +73,7 @@ all. Read what you publish.
 
 ## Only when the maintainer has said so
 
-- Merging to `main`, or publishing in any other way.
+- Merging to `main`, or publishing anywhere.
 - Anything that costs money, or creates accounts or services.
 - Deleting anything in `media/original/` that you didn't make, or replacing the only copy of it.
   Saving a project in its editor, and working in your own art run, is fine.
