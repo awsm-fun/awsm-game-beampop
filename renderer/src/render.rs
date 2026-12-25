@@ -142,13 +142,14 @@ fn watch_device_lost(gpu: &awsm_renderer::core::renderer::AwsmRendererWebGpu) {
 /// The Settings this project offers: every anti-aliasing mode, and the shared
 /// resolution policy (awsm-renderer-settings). MSAA by default:
 /// this picture is thin bright lines on black that all move, which it
-/// keeps clean and sharp. Temporal modes have nothing steady to work with. A phone
-/// gets the cheaper SMAA.
+/// keeps clean and sharp. Temporal modes have nothing steady to work with, and
+/// the forward path doesn't have them. A phone gets MSAA too: in one pass it
+/// is cheap there.
 fn settings_config() -> SettingsConfig {
     SettingsConfig {
         defaults: AaDefaults {
             desktop: AaMode::Msaa,
-            coarse: AaMode::Smaa,
+            coarse: AaMode::Msaa,
             software: AaMode::Off,
         },
         // Everything here costs by the pixel, so on a phone fewer of them is what
