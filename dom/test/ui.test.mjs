@@ -8,7 +8,7 @@ const { countTowards, formatScore, formatTime } = await import('../ui/format.js'
 const { CHAIN_GAP, PopChain } = await import('../ui/chain.js');
 const { BestScore, Options, defaultOptions } = await import('../ui/options.js');
 const { LoadingProgress } = await import('../ui/progress.js');
-const { dragStick, padStick, pinchZoom, wheelZoom } = await import('../ui/stick.js');
+const { dragStick, padStick, pinchZoom, standardPad, wheelZoom } = await import('../ui/stick.js');
 const { waveName } = await import('../ui/protocol.js');
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
@@ -147,6 +147,13 @@ test('the gamepad stick has a round dead zone and no jump at its edge', () => {
   near(padStick(0, -1).y, 1);
   assert.ok(padStick(0.17, 0).x < 0.02);
   near(Math.hypot(...Object.values(padStick(1, 1))), 1);
+});
+
+test('a browser that refuses gamepads is one without a gamepad', () => {
+  const pad = { connected: true, mapping: 'standard' };
+  assert.equal(standardPad({ getGamepads: () => [null, { connected: true, mapping: '' }, pad] }), pad);
+  assert.equal(standardPad({}), undefined);
+  assert.equal(standardPad({ getGamepads() { throw new Error('SecurityError'); } }), undefined);
 });
 
 test('one notch of the wheel is one step of zoom, whatever the browser counts in', () => {

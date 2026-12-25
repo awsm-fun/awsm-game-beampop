@@ -21,6 +21,17 @@ export function padStick(x, y, dead = 0.16) {
   return { x: (x / length) * push, y: (-y / length) * push || 0 };
 }
 
+// The first gamepad with the usual layout, if there is one. A page in a frame
+// (on awsm.fun the game is in one) may be refused gamepads, and then the
+// browser throws: that is only a visitor without a gamepad.
+export function standardPad(from = globalThis.navigator) {
+  try {
+    return [...(from?.getGamepads?.() ?? [])].find((one) => one?.connected && one.mapping === 'standard');
+  } catch {
+    return undefined;
+  }
+}
+
 // 0..1 → 0..1 with nothing under the dead zone and no jump at its edge.
 function pushed(amount, dead) {
   return amount <= dead ? 0 : (amount - dead) / (1 - dead);

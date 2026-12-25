@@ -17,7 +17,7 @@ Read it first.
 | The rules | [docs/design.md](docs/design.md), with the tables the three parts share |
 | Sound | Two audio editor projects, `media/live/audio/effects/` and `media/live/audio/music/`. The mix is `dom/audio/mix.js`. What each sound is for: [docs/sound.md](docs/sound.md) |
 | The look | [docs/look.md](docs/look.md) |
-| Publishing | Nothing is published from this repo yet. The game will be deployed to awsm.fun |
+| Publishing | The `main-site` repo puts the game on awsm.fun: "Deploying" in the README. Pushing or merging here publishes nothing |
 
 ## Who does what
 

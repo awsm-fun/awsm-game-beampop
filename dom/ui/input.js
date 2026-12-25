@@ -3,7 +3,7 @@
 // devices move around in the menu, and the game hears nothing.
 
 import { OCTAGON, h, icon } from './dom.js';
-import { dragStick, padStick, pinchZoom, wheelZoom } from './stick.js';
+import { dragStick, padStick, pinchZoom, standardPad, wheelZoom } from './stick.js';
 
 const STICK_RADIUS = 58; // CSS pixels from the middle to the rim
 const PAD_LOOK = 780; // CSS pixels a second at full tilt
@@ -217,7 +217,7 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
   let lastDirection = '';
 
   function padFrame(dt) {
-    const pad = [...(navigator.getGamepads?.() ?? [])].find((one) => one?.connected && one.mapping === 'standard');
+    const pad = standardPad();
     if (!pad) {
       // It was unplugged or fell asleep: what it held is let go.
       if (padStickOn) {
