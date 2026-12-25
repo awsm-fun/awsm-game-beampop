@@ -115,8 +115,8 @@ impl Timer {
             if !void {
                 // They come back in order, so the last one says it for all.
                 let queries = reading.queries.iter().zip(reading.used);
-                let last = queries.filter_map(|(query, used)| query.as_ref().filter(|_| used));
-                let Some(last) = last.last() else { break };
+                let mut used = queries.filter_map(|(query, used)| query.as_ref().filter(|_| used));
+                let Some(last) = used.next_back() else { break };
                 let available = gl.get_query_parameter(last, Gl::QUERY_RESULT_AVAILABLE);
                 if !available.is_truthy() {
                     break;
