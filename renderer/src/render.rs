@@ -23,7 +23,6 @@ use std::collections::VecDeque;
 
 use awsm_renderer::core::renderer::{AwsmRendererWebGpuBuilder, DeviceRequestLimits};
 use awsm_renderer::features::{OpaquePath, RendererFeatures};
-use awsm_renderer::shadows::ShadowsConfig;
 use awsm_renderer::web_global;
 use awsm_renderer::{AwsmRenderer, AwsmRendererBuilder, RendererLoadingPhase};
 use awsm_renderer_scene_loader::basis::{configure, BasisWorkerConfig};
@@ -52,7 +51,7 @@ use crate::stats::{self, AppStats, Phase};
 /// one release to the next, so after a deployed upgrade a browser could
 /// otherwise pair a cached old transcoder with the new worker script. Bump it
 /// together with the awsm-renderer version in Cargo.toml.
-const BASIS_VERSION: &str = "0.49.2";
+const BASIS_VERSION: &str = "0.50.0";
 
 /// Frames drawn before the page is told the scene is on screen. The very
 /// first frames after a load still have uploads settling; this is when the
@@ -139,14 +138,14 @@ fn watch_device_lost(gpu: &awsm_renderer::core::renderer::AwsmRendererWebGpu) {
     });
 }
 
-/// The Settings this project offers: every anti-aliasing mode, and the shared
-/// resolution policy (awsm-renderer-settings). MSAA by default:
-/// this picture is thin bright lines on black that all move, which it
-/// keeps clean and sharp. Temporal modes have nothing steady to work with, and
-/// the forward path doesn't have them. A phone gets MSAA too: in one pass it
-/// is cheap there.
+/// The Settings this project offers: the anti-aliasing modes the forward path
+/// has (it refuses to start with TAA), and the shared resolution policy
+/// (awsm-renderer-settings). MSAA by default: this picture is thin bright lines
+/// on black that all move, which it keeps clean and sharp. A phone gets it too:
+/// in one pass it is cheap there.
 fn settings_config() -> SettingsConfig {
     SettingsConfig {
+        modes: vec![AaMode::Off, AaMode::Smaa, AaMode::Msaa],
         defaults: AaDefaults {
             desktop: AaMode::Msaa,
             coarse: AaMode::Msaa,
@@ -159,7 +158,6 @@ fn settings_config() -> SettingsConfig {
             coarse_start: 0.4,
             ..ResolutionPolicy::default()
         },
-        ..SettingsConfig::default()
     }
 }
 
@@ -169,23 +167,6 @@ fn forward() -> RendererFeatures {
     RendererFeatures {
         opaque_path: OpaquePath::Forward,
         ..Default::default()
-    }
-}
-
-/// Nothing here casts a shadow. The renderer makes its shadow maps anyway, and
-/// at their usual sizes they take 576 MB of the GPU's memory, so they are as
-/// small as it allows. `[shadows]` in scene.toml says the same: loading the
-/// scene would make them anew if it differed.
-fn no_shadows() -> ShadowsConfig {
-    ShadowsConfig {
-        atlas_size: 256,
-        evsm_atlas_size: 256,
-        cascade_resolution: 256,
-        cascade_array_max_layers: 1,
-        max_point_shadows: 1,
-        point_shadow_resolution: 64,
-        denoise: false,
-        ..ShadowsConfig::default()
     }
 }
 
@@ -513,7 +494,6 @@ impl App {
             // Built with the page's anti-aliasing from the start, so start-up
             // compiles exactly the pipelines this session uses.
             .with_anti_aliasing(anti_alias.to_anti_aliasing())
-            .with_shadows_config(no_shadows())
             .with_features(forward())
             // GPU timestamp queries, folded into one whole-frame time for the
             // page's stats panel ("gpu time"). Cheap, and silently off on a

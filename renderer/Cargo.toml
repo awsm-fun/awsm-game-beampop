@@ -23,11 +23,11 @@ crate-type = ["cdylib"]
 #   awsm-renderer-scene-loader `load_scene_for_player` and the `ParticleDriver`
 #                              that runs its emitters; `http` adds the
 #                              ready-made asset source that fetches bundle files
-awsm-renderer = "0.49.2"
-awsm-renderer-scene = "0.49.2"
+awsm-renderer = "0.50.0"
+awsm-renderer-scene = "0.50.0"
 # The types a material made in code is described with (src/stage/materials.rs).
-awsm-renderer-materials = "0.49.2"
-awsm-renderer-scene-loader = { version = "0.49.2", features = ["http"] }
+awsm-renderer-materials = "0.50.0"
+awsm-renderer-scene-loader = { version = "0.50.0", features = ["http"] }
 
 # ── Settings and stats, shared by every awsm-renderer app ───────────────────
 #   awsm-renderer-settings  the anti-aliasing modes (with TAA), applying one,
@@ -35,8 +35,8 @@ awsm-renderer-scene-loader = { version = "0.49.2", features = ["http"] }
 #   awsm-renderer-stats     the stats panel's numbers: frame windows,
 #                           smoothing, renderer CPU and GPU timings, the report
 # The page side is the kit's JS twins, synced into dom/runtime/kit/.
-awsm-renderer-settings = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.12", features = ["renderer", "scene"] }
-awsm-renderer-stats = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.12", features = ["renderer"] }
+awsm-renderer-settings = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.14", features = ["renderer", "scene"] }
+awsm-renderer-stats = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.14", features = ["renderer"] }
 
 # glam types cross the renderer's API, so this must be the renderer's version.
 glam = "0.32"
@@ -96,24 +96,3 @@ debug = false
 opt-level = "s"
 lto = true
 codegen-units = 1
-
-
-# The forward path is not in a release yet (awsm-fun/awsm-renderer#237), so every
-# awsm-renderer crate comes from its branch. Remove this once it is released.
-[patch.crates-io]
-awsm-renderer = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-codec-basis = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-codec-meshopt = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-core = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-curves = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-geometry = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-glb-export = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-gltf = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-lod-bake = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-materials = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-meshgen = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-mujoco-format = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-particles = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-scene = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-scene-loader = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
-awsm-renderer-tangents = { git = "https://github.com/awsm-fun/awsm-renderer", branch = "claude/nice-ramanujan-p443zu" }
