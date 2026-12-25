@@ -23,9 +23,9 @@ crate-type = ["cdylib"]
 #   awsm-renderer-kit-web   posting them to the page
 # None of them brings awsm-renderer itself along: that is a feature of theirs.
 # The page side is the kit's JS twins, synced into dom/runtime/kit/.
-awsm-renderer-settings = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.12", features = ["web"] }
-awsm-renderer-stats = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.12", features = ["web"] }
-awsm-renderer-kit-web = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.12" }
+awsm-renderer-settings = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.14", features = ["web"] }
+awsm-renderer-stats = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.14", features = ["web"] }
+awsm-renderer-kit-web = { git = "https://github.com/awsm-fun/awsm-renderer-kit", tag = "v0.1.14" }
 
 # Vectors and matrices.
 glam = { version = "0.32", features = ["bytemuck"] }
