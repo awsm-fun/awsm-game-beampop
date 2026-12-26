@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.26)
 project(awsm_app LANGUAGES C)
 
-# The app thread: your game (src/game/) and the runtime that runs it
+# The app: your game (src/game/) and the runtime that runs it
 # (src/runtime/), in C23, compiled to WebAssembly with Emscripten. There is no native build: the tests are wasm too, and run under
 # node. See CMakePresets.json for the two configurations (`wasm`, `wasm-dev`).
 if(NOT EMSCRIPTEN)
@@ -89,16 +89,12 @@ if(EXISTS "${EMSCRIPTEN_ROOT_PATH}/emscripten-version.txt")
         "${EMSCRIPTEN_ROOT_PATH}/emscripten-version.txt")
 endif()
 
-# --- Shared memory ----------------------------------------------------------------
-# The bridge block lives in this module's memory, and the page and the
-# renderer read it from other threads, so the memory must be a
-# SharedArrayBuffer. -pthread is what makes it one (and it provides the
-# atomics the bridge is built on). wasm-ld refuses shared memory unless EVERY
-# object was compiled for it, hence a directory-wide option.
-# -matomics -mbulk-memory are implied by -pthread; spelling them out puts them
-# in compile_commands.json, where clangd needs them.
-add_compile_options(-pthread -matomics -mbulk-memory)
-add_link_options(-pthread)
+# --- Memory -----------------------------------------------------------------------
+# The bridge block lives in this module's memory, and the page and the renderer
+# read it from the same thread. So the memory is an ordinary ArrayBuffer (no
+# -pthread), which needs no special headers and works in any iframe. The atomics
+# stay: bridge.c is the same as in the threaded version, and they cost nothing.
+add_compile_options(-matomics -mbulk-memory)
 
 # --- Library: the app itself, shared by the browser entry point and the tests -----
 # Your game is every .c file in src/game/, picked up on the next build (no
@@ -124,8 +120,8 @@ target_link_options(app PRIVATE
     #   import createApp from './app.js';  const module = await createApp();
     -sMODULARIZE=1
     -sEXPORT_ES6=1
-    # Only ever loaded by app/web/worker.js, a module worker.
-    -sENVIRONMENT=worker
+    # Only ever loaded by the page (dom/runtime/app.js).
+    -sENVIRONMENT=web
     # FIXED-size memory. The page and the renderer hold views of this memory's
     # buffer for the whole session; growing it would replace the buffer under
     # them. So it is sized once, here: far more than this demo needs. Raise it
@@ -133,16 +129,15 @@ target_link_options(app PRIVATE
     # of 64 KB.
     -sINITIAL_MEMORY=32MB
     -sALLOW_MEMORY_GROWTH=0
-    # The worker posts `module.wasmMemory.buffer` (the SharedArrayBuffer) to
-    # the page.
+    # The page and the renderer read the block through `module.wasmMemory`.
     -sEXPORTED_RUNTIME_METHODS=wasmMemory
     # No main(): JavaScript calls the EMSCRIPTEN_KEEPALIVE exports of web_main.c.
     --no-entry
     $<$<CONFIG:Debug>:-sASSERTIONS=1>
 )
 # The result is app.js + app.wasm in this preset's own build tree
-# (app/build/<preset>/). The page loads them from dist/app/, next to
-# web/worker.js; taskfile/app.yml copies them there.
+# (app/build/<preset>/). The page loads them from dist/app/; taskfile/app.yml
+# copies them there.
 
 # --- Tests --------------------------------------------------------------------------
 # Ordinary C programs with a main(), compiled to wasm like everything else.

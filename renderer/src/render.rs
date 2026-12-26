@@ -1,4 +1,4 @@
-//! The render worker's life: start the renderer, load the scene, then draw a
+//! The renderer's life: start the renderer, load the scene, then draw a
 //! frame per display refresh from whatever the app has published.
 //!
 //! Everything here runs on one thread, entered in four ways:
@@ -20,7 +20,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-use awsm_renderer_kit_web::message::post_to_page;
 use awsm_renderer_settings::{
     AaDefaults, AaMode, GpuInfo, ResolutionPolicy, SettingsConfig, SettingsOptions, SettingsToPage,
     SettingsToWorker,
@@ -28,9 +27,9 @@ use awsm_renderer_settings::{
 use awsm_renderer_stats::{
     FrameInput, FrameReport, StatsCollector, StatsToPage, StatsToWorker, TimingSource,
 };
-use js_sys::SharedArrayBuffer;
+use js_sys::{ArrayBuffer, Function};
 use wasm_bindgen::prelude::*;
-use web_sys::{DedicatedWorkerGlobalScope, OffscreenCanvas};
+use web_sys::{HtmlCanvasElement, Window};
 
 use crate::bridge::{Bridge, Command, Record};
 use crate::camera;
@@ -49,15 +48,12 @@ use crate::timing::Timings;
 /// picture is actually there, and the loading overlay can go.
 const FRAMES_BEFORE_READY: u32 = 3;
 
-/// The longest a frame waits for the app's steps, in milliseconds.
-const APP_WAIT_MS: f64 = 3.0;
-
 /// What the page's messages have asked for, and the running renderer.
 #[derive(Default)]
 struct State {
     /// The canvas handed over by `init`. Kept here so `resize` works at any
     /// time, including while the scene is still loading.
-    canvas: Option<OffscreenCanvas>,
+    canvas: Option<HtmlCanvasElement>,
     /// The latest `attach` that has not been acted on yet.
     pending_attach: Option<AttachRequest>,
     /// The latest anti-aliasing change that has not been applied yet.
@@ -84,8 +80,9 @@ enum Job {
 }
 
 struct AttachRequest {
-    memory: SharedArrayBuffer,
+    memory: ArrayBuffer,
     bridge_ptr: u32,
+    step: Function,
 }
 
 thread_local! {
@@ -95,8 +92,8 @@ thread_local! {
     /// handed to the browser again after every frame.
     static FRAME_CALLBACK: Closure<dyn FnMut(f64)> = Closure::new(on_frame);
 
-    /// This worker's global object, looked up once.
-    static WORKER_SCOPE: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+    /// The page's window, looked up once.
+    static WINDOW: Window = gpu::scope();
 
     /// The stats panel's numbers (awsm-renderer-stats), from the module's
     /// start: the page's `stats-view` and `stats-page` can arrive before the
@@ -177,7 +174,7 @@ pub fn start() {
         is_fallback: gpu.software,
         max_texture_dim: gpu.largest,
     });
-    post_to_page(&SettingsToPage::SettingsOptions(SettingsOptions::new(
+    page::post_kit(&SettingsToPage::SettingsOptions(SettingsOptions::new(
         &config,
         Some(gpu),
     )));
@@ -188,7 +185,7 @@ pub fn start() {
 /// URL of the site root; a worker cannot rely on relative URLs resolving
 /// against the page.
 pub fn init(
-    canvas: OffscreenCanvas,
+    canvas: HtmlCanvasElement,
     base_url: String,
     width: u32,
     height: u32,
@@ -276,21 +273,24 @@ pub fn kit_message(message: JsValue) {
             Err(err) => page::post_error(&format!("a stats message did not parse: {err}")),
         }
     } else {
-        tracing::warn!("render worker: ignoring an unknown kit message {message:?}");
+        tracing::warn!("renderer: ignoring an unknown kit message {message:?}");
     }
 }
 
-/// `{type: 'attach'}`: an app instance is running; its bridge block is at
-/// byte offset `bridge_ptr` of `memory`. May arrive before the scene has
+/// `{type: 'attach'}`: an app instance is loaded; its bridge block is at
+/// byte offset `bridge_ptr` of `memory`, and `step` runs the steps of the frame
+/// whose time is in the block. It must not call back into this module. May arrive before the scene has
 /// loaded, and again whenever the app is replaced.
-pub fn attach(memory: JsValue, bridge_ptr: u32) {
-    match memory.dyn_into::<SharedArrayBuffer>() {
+pub fn attach(memory: JsValue, bridge_ptr: u32, step: Function) {
+    match memory.dyn_into::<ArrayBuffer>() {
         Ok(memory) => STATE.with(|state| {
-            state.borrow_mut().pending_attach = Some(AttachRequest { memory, bridge_ptr });
+            state.borrow_mut().pending_attach = Some(AttachRequest {
+                memory,
+                bridge_ptr,
+                step,
+            });
         }),
-        Err(_) => page::post_error(
-            "attach: `memory` is not a SharedArrayBuffer (is the page cross-origin isolated?)",
-        ),
+        Err(_) => page::post_error("attach: `memory` is not an ArrayBuffer"),
     }
 }
 
@@ -311,7 +311,7 @@ pub fn detach() {
 fn request_frame() {
     FRAME_CALLBACK.with(|callback| {
         let function = callback.as_ref().unchecked_ref();
-        let requested = WORKER_SCOPE.with(|scope| scope.request_animation_frame(function));
+        let requested = WINDOW.with(|window| window.request_animation_frame(function));
         if let Err(err) = requested {
             page::post_error(&format!("requestAnimationFrame failed: {err:?}"));
         }
@@ -388,6 +388,8 @@ struct App {
     simple: bool,
     /// The app's bridge block. `None` while no app is attached.
     bridge: Option<Bridge>,
+    /// Runs the attached app's steps of the frame (dom/runtime/app.js).
+    step: Option<Function>,
     /// Whether an app has changed the scene since it was loaded: the `used`
     /// flag of the next SCENE_BEGIN. Set by the first command an app sends,
     /// cleared by a reload.
@@ -419,14 +421,14 @@ struct App {
 impl App {
     /// Makes the renderer on `canvas`, and the stage in it.
     async fn boot(
-        canvas: OffscreenCanvas,
+        canvas: HtmlCanvasElement,
         base_url: &str,
         anti_alias: AaMode,
     ) -> Result<Self, String> {
         let performance = gpu::scope()
             .performance()
-            .ok_or("the worker has no `performance` object")?;
-        page::post_progress("render worker: starting WebGL2, fetching the scene…");
+            .ok_or("the page has no `performance` object")?;
+        page::post_progress("starting WebGL2, fetching the scene…");
         let gpu = Gpu::new(canvas)?;
         watch_context_lost(&gpu)?;
         let (scene, images) =
@@ -454,6 +456,7 @@ impl App {
             stage,
             simple: false,
             bridge: None,
+            step: None,
             scene_used: false,
             published_frame_us: None,
             outbox: VecDeque::new(),
@@ -499,18 +502,21 @@ impl App {
         let mut late = false;
         let mut display_us = None;
         if let Some(bridge) = self.bridge.as_ref() {
-            // Start the app on this frame's steps, and wait the moment they
-            // take, so that this very frame shows them. The frame clock is
+            // Run the app's steps of this frame, so that this very frame shows
+            // them. The frame clock is
             // this frame's timestamp in microseconds, wrapped to 32 bits.
             let frame_us = (frame_ms * 1000.0).round() as u64 as u32;
             bridge.begin_frame(frame_us);
+            if let Some(step) = &self.step {
+                // It reports its own failures to the page.
+                let _ = step.call0(&JsValue::NULL);
+            }
             // One step before the frame's time: the burst ends on a step at or
             // after that, so there is one on either side of it.
             let step_us = (1e6 / f64::from(bridge.step_hz())).round() as u32;
             let moment = frame_us.wrapping_sub(step_us);
-            // The first frame after attaching has no burst to wait for.
+            // The first frame after attaching runs no steps yet.
             if self.published_frame_us.is_some() {
-                bridge.wait_for(moment, APP_WAIT_MS, || self.performance.now());
                 display_us = Some(moment);
             }
             self.published_frame_us = Some(frame_us);
@@ -679,6 +685,7 @@ impl App {
 
         self.describe_scene();
         self.bridge = Some(bridge);
+        self.step = Some(request.step);
     }
 
     /// Queues the scene description for the app: BEGIN, every named node,
@@ -702,7 +709,7 @@ impl App {
     /// switch to a mode compiles anything. The page shows its overlay from the
     /// `aa-compile-*` messages (`aa-compile-done` is always posted).
     async fn apply_anti_aliasing(&mut self, mode: AaMode) {
-        post_to_page(&SettingsToPage::AaCompileStart {
+        page::post_kit(&SettingsToPage::AaCompileStart {
             mode,
             label: mode.label().to_owned(),
             compiles: self.renderer.compiles(mode),
@@ -711,7 +718,7 @@ impl App {
         if let Some(message) = &error {
             page::post_error(message);
         }
-        post_to_page(&SettingsToPage::AaCompileDone {
+        page::post_kit(&SettingsToPage::AaCompileDone {
             ok: error.is_none(),
             // What runs now: the old one if the new one failed.
             mode: self.renderer.anti_aliasing(),
@@ -723,11 +730,12 @@ impl App {
     /// Forgets the attached app. Everything it was driving stays where it is.
     fn detach(&mut self) {
         self.bridge = None;
+        self.step = None;
         self.outbox.clear();
     }
 }
 
 /// Posts the stats panel's report.
 fn post_report(report: FrameReport) {
-    post_to_page(&StatsToPage::Stats(report));
+    page::post_kit(&StatsToPage::Stats(report));
 }

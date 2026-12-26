@@ -3,7 +3,7 @@
 //! The block is a region of the APP module's linear memory. This module is a
 //! different wasm instance with its own memory, so it cannot dereference a
 //! pointer into the block. What it gets instead is the app memory's
-//! `SharedArrayBuffer` plus the block's byte offset inside it, and it reads and
+//! `ArrayBuffer` plus the block's byte offset inside it, and it reads and
 //! writes through JS typed-array views.
 //!
 //! This file is the only place in the renderer that knows the layout. Two
@@ -20,7 +20,7 @@
 use std::mem::offset_of;
 
 use bytemuck::{Pod, Zeroable};
-use js_sys::{Atomics, Int32Array, SharedArrayBuffer, Uint8Array};
+use js_sys::{ArrayBuffer, Atomics, Int32Array, Uint8Array};
 use wasm_bindgen::JsValue;
 
 // Every number below is copied from bridge.h. `task test` compares them with
@@ -480,7 +480,7 @@ impl Bridge {
     /// The error is a message for the page: a mismatch here means the app and
     /// the renderer were built against different layouts, and drawing from
     /// memory that is not what we think it is would only show garbage.
-    pub fn attach(memory: &SharedArrayBuffer, bridge_ptr: u32) -> Result<Self, String> {
+    pub fn attach(memory: &ArrayBuffer, bridge_ptr: u32) -> Result<Self, String> {
         let buffer: &JsValue = memory.as_ref();
         let memory_size = u64::from(memory.byte_length());
         let block_start = u64::from(bridge_ptr);
@@ -663,41 +663,10 @@ impl Bridge {
     }
 
     /// Starts a frame for the app: stores the frame's time on the frame clock,
-    /// then bumps the frame tick and wakes the app, which sleeps on that word
-    /// between frames. In that order, so an app that sees the new tick also
-    /// sees the new time.
+    /// then bumps the frame tick. The app's steps of the frame run next.
     pub fn begin_frame(&self, frame_time_us: u32) {
         store(&self.words, header::FRAME_TIME_US / 4, frame_time_us);
         let _ = Atomics::add(&self.words, header::FRAME_TICK / 4, 1);
-        let _ = Atomics::notify(&self.words, header::FRAME_TICK / 4);
-    }
-
-    /// Waits until the app has published a step at or past `moment_us`: the
-    /// burst that [`Self::begin_frame`] just woke it for. That takes well under
-    /// a millisecond; after `most_ms` it gives up, and the frame shows what
-    /// there is.
-    pub fn wait_for(&self, moment_us: u32, most_ms: f64, now_ms: impl Fn() -> f64) {
-        let until = now_ms() + most_ms;
-        loop {
-            let latest = self.latest_step();
-            let there = self
-                .step_time(latest)
-                .is_some_and(|time| time.wrapping_sub(moment_us) as i32 >= 0);
-            let left = until - now_ms();
-            // Nothing published at all: a game that is just starting.
-            if there || latest == 0 || left <= 0.0 {
-                return;
-            }
-            let waited = Atomics::wait_with_timeout(
-                &self.words,
-                header::LATEST_STEP / 4,
-                latest as i32,
-                left,
-            );
-            if waited.is_err() {
-                return; // a thread that may not wait
-            }
-        }
     }
 
     /// Copies out the snapshots to draw for the moment `display_us` on the

@@ -1,11 +1,11 @@
-# The render worker: builds the Rust crate in renderer/ into dist/renderer/.
+# The renderer: builds the Rust crate in renderer/ into dist/renderer/.
 #
 # A build is a short pipeline:
 #
 #   cargo build     Rust  →  renderer/target/wasm32-unknown-unknown/<profile>/renderer.wasm
 #   wasm-bindgen    that  →  dist/renderer/renderer_bg.wasm + renderer.js (its JS glue)
 #   wasm-opt        shrinks renderer_bg.wasm in place (release only)
-#   copy            renderer/web/worker.js, early.js  →  dist/renderer/
+#   copy            renderer/web/early.js  →  dist/renderer/
 #   stamp           dist/renderer.stamp, which tells the dev server to reload
 #
 # Two profiles (see renderer/Cargo.toml):
@@ -28,8 +28,8 @@ vars:
   # rejects the first instruction it does not expect. This is exactly the set
   # stable rustc turns on by default for wasm32-unknown-unknown (check with
   # `rustc --print cfg --target wasm32-unknown-unknown`), plus the two
-  # sub-features LLVM implies with them. Every browser that has WebGL2 in a
-  # worker has all of these. `--all-features` is deliberately not used: it would also let
+  # sub-features LLVM implies with them. Every browser that has WebGL2
+  # today has all of these. `--all-features` is deliberately not used: it would also let
   # wasm-opt emit things (threads, GC, …) that no flag here asked for.
   RENDERER_WASM_FEATURES: >-
     --enable-bulk-memory
@@ -115,7 +115,7 @@ tasks:
 
   # Turns cargo's .wasm into what the browser loads: `renderer_bg.wasm` plus
   # `renderer.js`, an ES module (`--target web`) that instantiates it and
-  # exposes the Rust entry points. renderer/web/worker.js imports that module.
+  # exposes the Rust entry points. dom/runtime/renderer.js imports that module.
   bindgen:
     internal: true
     requires:
@@ -154,7 +154,7 @@ tasks:
       - task: bindgen
         vars: { PROFILE: debug }
 
-  # Adds the worker's entry script, then writes the stamp ("<profile> <when>").
+  # Adds the early download's script, then writes the stamp ("<profile> <when>").
   # The stamp comes last on purpose: the dev server watches it, and must only
   # reload the page once every file of the build is in place.
   finish:
@@ -162,5 +162,5 @@ tasks:
     requires:
       vars: [PROFILE]
     cmds:
-      - cp "{{.RENDERER_SRC}}/web/worker.js" "{{.RENDERER_SRC}}/web/early.js" "{{.RENDERER_OUT}}/"
+      - cp "{{.RENDERER_SRC}}/web/early.js" "{{.RENDERER_OUT}}/"
       - echo "{{.PROFILE}} $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "{{.RENDERER_STAMP}}"

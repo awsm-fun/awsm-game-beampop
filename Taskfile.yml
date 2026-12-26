@@ -23,16 +23,10 @@ vars:
   PORT_MCP_SCENE: '9086'
   PORT_MCP_AUDIO: '9171'
   # How the page follows an app rebuild in `task dev`: `swap` replaces just the
-  # app worker (the renderer keeps its loaded scene); `page` reloads the page.
+  # app (the renderer keeps its loaded scene); `page` reloads the page.
   RELOAD: swap
   # Opens the browser when serving. `OPEN=` turns it off.
   OPEN: --open
-  # The COOP/COEP service-worker shim (tools/coi-serviceworker.js) lets the
-  # site run on static hosts that cannot send those headers (GitHub Pages, a
-  # CDN bucket). `task build` includes it; `task build COI=0` leaves it out,
-  # for a host you have configured to send the headers. Dev builds never
-  # include it, because the dev server sends the headers itself.
-  COI: ''
 
 includes:
   app: ./taskfile/app.yml
@@ -106,9 +100,7 @@ tasks:
       - task: app:release
       - task: audio:build
       - task: media:build
-      # The release build includes the COOP/COEP shim unless COI=0 (see `vars`).
       - task: dom:build
-        vars: { COI: '{{if eq .COI "0"}}0{{else}}1{{end}}' }
       # Everything in dist/ is about to be public.
       - test -f dist/bundle/scene.toml
       - test -f dist/sound/effects/project.toml

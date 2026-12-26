@@ -1,14 +1,21 @@
-//! Messages from this worker to the page.
+//! Messages from the renderer to the page.
 //!
-//! These are the renderer's half of the `postMessage` contract. They are all
-//! rare (loading progress, milestones, failures); nothing that happens every
-//! frame goes through `postMessage` — that is what the bridge block is for.
-//! The Settings messages (`settings-options`, `aa-compile-*`) and the stats
-//! report (`stats`, about once a second) are awsm-renderer-kit's, posted
-//! with its `post_to_page` / `post_report`.
+//! They are all rare (loading progress, milestones, failures); what happens
+//! every frame goes through the bridge block. The Settings messages
+//! (`settings-options`, `aa-compile-*`) and the stats report (`stats`, about
+//! once a second) are awsm-renderer-kit's, posted with [`post_kit`].
 
-use wasm_bindgen::{JsCast, JsValue};
-use web_sys::DedicatedWorkerGlobalScope;
+use awsm_renderer_kit_web::message::to_js;
+use serde::Serialize;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    /// The page's ear, a global function (dom/runtime/renderer.js). It passes
+    /// the message on once this module has returned, never during the call.
+    #[wasm_bindgen(js_name = rendererSays)]
+    fn says(message: &JsValue);
+}
 
 /// `{type: 'progress', message}`: a line for the page's loading overlay.
 pub fn post_progress(message: &str) {
@@ -41,9 +48,13 @@ fn post(kind: &str, fields: &[(&str, JsValue)]) {
     for (name, value) in fields {
         let _ = js_sys::Reflect::set(&data, &JsValue::from_str(name), value);
     }
-    // This module only ever runs as a dedicated worker (see web/worker.js).
-    let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
-    // `postMessage` only fails for data that cannot be cloned; strings,
-    // numbers and booleans can.
-    let _ = scope.post_message(&data);
+    says(&data);
+}
+
+/// One of the kit's messages. (Its own `post_to_page` only works in a worker.)
+pub fn post_kit<T: Serialize>(message: &T) {
+    match to_js(message) {
+        Ok(message) => says(&message),
+        Err(err) => post_error(&format!("a message to the page did not serialize: {err}")),
+    }
 }

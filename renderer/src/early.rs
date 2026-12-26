@@ -1,10 +1,10 @@
-//! The scene bundle's files that `web/worker.js` started downloading the
-//! moment the worker started, before this module was even compiled.
+//! The scene bundle's files that `dom/runtime/renderer.js` started downloading
+//! the moment it started, before this module was even compiled.
 //!
 //! On a first visit most of the start-up is downloading: the bundle's pack
 //! blobs are most of the bytes. Fetched from here, they would only start once
 //! this module is compiled, the WebGL context made and `scene.toml` fetched and
-//! parsed; started by the worker's script, they download while all of that
+//! parsed; started by that script, they download while all of that
 //! happens (only once there is a WebGL2 context: a browser that cannot run
 //! the renderer does not download the bundle). The script keeps them by
 //! absolute URL behind `self.takeEarlyAsset(url)`, a promise of the bytes (a
@@ -15,7 +15,7 @@
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
-/// The bytes of `url` (absolute) if the worker's script has them on the way,
+/// The bytes of `url` (absolute) if the page's script has them on the way,
 /// once they are in; `None` if it does not, or if its download failed (the
 /// caller then fetches as before).
 pub async fn take(url: &str) -> Option<Vec<u8>> {

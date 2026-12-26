@@ -7,33 +7,22 @@ version: '3'
 
 tasks:
   build:
-    desc: Copy dom/ into dist/, then dist/dom.stamp (COI=1, which `task build` passes, adds the COOP/COEP service-worker shim)
+    desc: Copy dom/ into dist/, then dist/dom.stamp
     dir: '{{.ROOT_DIR}}'
     cmds:
       - mkdir -p dist
       - cp -R dom/. dist/
       - rm -rf dist/test
-      # Shim for static hosts that cannot send the COOP/COEP headers
-      # (e.g. GitHub Pages): copy it next to the page and swap the marker
-      # comment in index.html for its <script> tag. It must run before
-      # runtime/main.js, which is why it sits in <head> as a classic script.
-      - |
-        if [ "{{.COI}}" = "1" ]; then
-          cp tools/coi-serviceworker.js dist/
-          sed 's|<!-- coi-serviceworker[^>]*-->|<script src="coi-serviceworker.js"></script>|' dom/index.html > dist/index.html
-        else
-          rm -f dist/coi-serviceworker.js
-        fi
       - touch dist/dom.stamp
 
   check:
-    desc: Syntax-check the page's and the workers' JavaScript (it has no build step, so nothing else would before a browser does), and run its tests
+    desc: Syntax-check the page's JavaScript (it has no build step, so nothing else would before a browser does), and run its tests
     dir: '{{.ROOT_DIR}}'
     cmds:
       # As modules: checked as plain scripts, node gives up at the first
       # `import` without looking at the rest of the file.
       - |
-        for file in dom/*.js dom/ui/*.js dom/audio/*.js dom/runtime/*.js dom/runtime/kit/*.js renderer/web/*.js app/web/*.js; do
+        for file in dom/*.js dom/ui/*.js dom/audio/*.js dom/runtime/*.js dom/runtime/kit/*.js renderer/web/*.js; do
           node --input-type=module --check < "$file" || { echo "dom:check: syntax error in $file"; exit 1; }
         done
       # The page's logic tests (dom/test/).

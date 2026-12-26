@@ -36,9 +36,8 @@ tasks:
       - cmake --preset wasm-dev
 
   # Builds one preset's `app` target and installs it as dist/app/: the two
-  # Emscripten outputs plus the worker script that loads them. The stamp is
-  # written last, because the dev server tells the page to swap the app
-  # worker as soon as it changes.
+  # Emscripten outputs. The stamp is written last, because the dev server tells
+  # the page to swap the app as soon as it changes.
   into-dist:
     internal: true
     dir: '{{.ROOT_DIR}}/app'
@@ -49,7 +48,7 @@ tasks:
         vars: { PRESET: '{{.PRESET}}' }
       - cmake --build --preset {{.PRESET}} --target app
       - mkdir -p ../dist/app
-      - cp build/{{.PRESET}}/app.js build/{{.PRESET}}/app.wasm web/worker.js ../dist/app/
+      - cp build/{{.PRESET}}/app.js build/{{.PRESET}}/app.wasm ../dist/app/
       - touch ../dist/app.stamp
 
   dev:

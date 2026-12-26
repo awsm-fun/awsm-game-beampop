@@ -1,11 +1,11 @@
-// early.js — the scene bundle's early download, for the render worker
-// (worker.js). Plain logic over `fetch`: no worker globals at the top level,
+// early.js — the scene bundle's early download, for the renderer
+// (dom/runtime/renderer.js). Plain logic over `fetch`: no browser globals at the top level,
 // so dom/test/ can import it under node with a stand-in fetch.
 //
-// The moment the worker starts, `prefetchBundle` fetches `scene.toml`, then
+// The moment the page starts, `prefetchBundle` fetches `scene.toml`, then
 // the pack blobs it lists (most of a first visit's bytes), while the wasm
 // module downloads and compiles. The Rust loader
-// takes them through `take(url)` (worker.js's `self.takeEarlyAsset`,
+// takes them through `take(url)` (renderer.js's `takeEarlyAsset`,
 // renderer/src/early.rs): a promise of the bytes, or of undefined when this
 // did not start that URL. Each is handed over once; anything not started
 // here, or that failed here, the loader fetches itself.
@@ -129,7 +129,7 @@ export function prefetchBundle(bundleUrl, { post = () => {}, warn = () => {}, ab
     const clear = (reason) => {
         if (cleared) return;
         cleared = true;
-        if (pending.size) warn(`render worker: dropping the early downloads (${reason}): ${[...pending.keys()].join(', ')}`);
+        if (pending.size) warn(`renderer: dropping the early downloads (${reason}): ${[...pending.keys()].join(', ')}`);
         pending.clear();
         abort?.abort();
         progress?.stop();

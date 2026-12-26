@@ -157,7 +157,7 @@ impl Scene {
 /// `base_url` ends in `/`.
 pub async fn fetch(base_url: &str) -> Result<Scene, String> {
     let url = format!("{base_url}bundle/scene.toml");
-    // Started by the worker's script when the worker started (crate::early).
+    // Started by dom/runtime/renderer.js at once (crate::early).
     let text = match early::take(&url).await {
         Some(bytes) => String::from_utf8(bytes).map_err(|err| err.to_string())?,
         None => {

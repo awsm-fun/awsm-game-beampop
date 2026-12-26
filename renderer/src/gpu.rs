@@ -6,8 +6,7 @@ use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    DedicatedWorkerGlobalScope, OffscreenCanvas, WebGl2RenderingContext as Gl, WebGlBuffer,
-    WebGlProgram, WebGlShader,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlProgram, WebGlShader,
 };
 
 /// `KHR_parallel_shader_compile`: whether a program is ready to be asked about.
@@ -66,7 +65,7 @@ pub fn call(on: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValue, Str
         .map_err(|err| say(&err))
 }
 
-pub fn scope() -> DedicatedWorkerGlobalScope {
+pub fn scope() -> web_sys::Window {
     js_sys::global().unchecked_into()
 }
 
@@ -118,7 +117,7 @@ pub struct Probe {
     pub multisamples: bool,
 }
 
-/// Asks the small context that `web/worker.js` made, and lets it go. `None`:
+/// Asks the small context that `dom/runtime/renderer.js` made, and lets it go. `None`:
 /// this browser has no WebGL2.
 pub fn probe() -> Option<Probe> {
     let gl: Gl = Reflect::get(&js_sys::global(), &"glProbe".into())
@@ -159,7 +158,7 @@ pub fn probe() -> Option<Probe> {
 /// The context and the canvas it draws to.
 pub struct Gpu {
     pub gl: Gl,
-    pub canvas: OffscreenCanvas,
+    pub canvas: HtmlCanvasElement,
     /// Whether it can time its passes.
     pub timing: bool,
     /// Whether it has four samples a pixel.
@@ -179,7 +178,7 @@ pub struct Compiling {
 }
 
 impl Gpu {
-    pub fn new(canvas: OffscreenCanvas) -> Result<Self, String> {
+    pub fn new(canvas: HtmlCanvasElement) -> Result<Self, String> {
         let options = object(&[
             ("alpha", false.into()),
             // The picture is drawn elsewhere, with its own depth and samples.

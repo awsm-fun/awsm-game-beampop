@@ -1,21 +1,21 @@
-//! The render worker.
+//! The renderer.
 //!
-//! This project runs on three threads that share one block of memory:
+//! This project has three parts, all on the page's one thread:
 //!
 //! * the page (`dom/`, JavaScript) owns the DOM and the input;
 //! * the app (`app/`, C) owns all state and logic, and publishes what the
 //!   world looks like after every fixed simulation step;
-//! * this crate draws it, with WebGL2, on an `OffscreenCanvas`.
+//! * this crate draws it, with WebGL2, on the page's canvas.
 //!
 //! The renderer holds no application state of its own. At the start of each
-//! frame it stores the frame's time in the shared "bridge block" and wakes the
-//! app, which runs the fixed steps that time pays for, and waits for them. Then it copies the two
+//! frame it stores the frame's time in the "bridge block" and calls the app,
+//! which runs the fixed steps that time pays for. Then it copies the two
 //! published steps around one step before this frame's time,
 //! interpolates between them, moves the scene nodes the app has bound to pose
-//! slots, and draws (Fix Your Timestep, across two threads; see "Frame
-//! pacing" in `app/src/runtime/bridge.h`).
+//! slots, and draws (Fix Your Timestep; see "Frame pacing" in
+//! `app/src/runtime/bridge.h`).
 //!
-//! It is an ordinary single-threaded wasm module. The bridge block lives in
+//! It is an ordinary wasm module. The bridge block lives in
 //! the APP's memory, which this module cannot address directly, so all access
 //! goes through JS typed-array views of that memory (see [`bridge`]).
 //!
@@ -42,7 +42,7 @@
 //!
 //! # Entry points
 //!
-//! `web/worker.js` loads this module and forwards each message from the page
+//! `dom/runtime/renderer.js` loads this module and forwards each message from the page
 //! to the function of the same name below. The start function runs once, when
 //! the module is instantiated.
 
@@ -60,7 +60,7 @@ mod stats;
 mod timing;
 
 use wasm_bindgen::prelude::*;
-use web_sys::OffscreenCanvas;
+use web_sys::HtmlCanvasElement;
 
 /// Runs once when the wasm module is instantiated, before any message.
 #[wasm_bindgen(start)]
@@ -81,7 +81,7 @@ pub fn start() {
 /// so the renderer is built with it rather than switching right after
 /// start-up.
 #[wasm_bindgen]
-pub fn init(canvas: OffscreenCanvas, base_url: String, width: u32, height: u32, aa: String) {
+pub fn init(canvas: HtmlCanvasElement, base_url: String, width: u32, height: u32, aa: String) {
     let Some(aa) = awsm_renderer_settings::AaMode::from_id(&aa) else {
         page::post_error(&format!("init: unknown anti-aliasing mode {aa:?}"));
         return;
@@ -109,10 +109,10 @@ pub fn simple(on: bool) {
     render::simple(on);
 }
 
-/// `{type: 'attach', memory, bridgePtr}`.
+/// `{type: 'attach', memory, bridgePtr, step}`.
 #[wasm_bindgen]
-pub fn attach(memory: JsValue, bridge_ptr: u32) {
-    render::attach(memory, bridge_ptr);
+pub fn attach(memory: JsValue, bridge_ptr: u32, step: js_sys::Function) {
+    render::attach(memory, bridge_ptr, step);
 }
 
 /// `{type: 'detach'}`.

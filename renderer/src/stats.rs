@@ -2,7 +2,7 @@
 //!
 //! awsm-renderer-stats does the measuring and the formatting: frame windows,
 //! smoothing, the frame budget, the renderer's CPU scopes and GPU passes
-//! (see its `StatsCollector`). The page only shows the report this worker
+//! (see its `StatsCollector`). The page only shows the report this module
 //! posts about once a second (`dom/runtime/kit/stats.js`), and sends back
 //! which groups are open and what it measured itself (its refresh rate, its
 //! own work).
@@ -42,7 +42,7 @@ const PHASE_NAMES: [&str; 3] = [
 
 /// The C app's group: its id (the page stores whether it is open under it).
 pub const APP: &str = "app";
-const APP_LABEL: &str = "app (C, app worker)";
+const APP_LABEL: &str = "app (C)";
 
 pub fn config() -> StatsConfig {
     StatsConfig {

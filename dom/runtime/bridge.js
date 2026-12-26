@@ -13,9 +13,9 @@
 // Section positions come from the block's own section table, so LAYOUT only
 // holds the fixed header fields and the field order inside each section.
 //
-// The block lives in the app worker's shared WebAssembly memory. The memory
+// The block lives in the app's WebAssembly memory. The memory
 // never grows, so the typed-array views made in the constructor stay valid
-// until the app worker is replaced (then make a new Bridge).
+// until the app is replaced (then make a new Bridge).
 
 // The parts of bridge.h this page uses, by their C names (the check compares
 // names case-insensitively, so `KEY.W` is BRIDGE_KEY_W). Byte offsets unless
@@ -176,11 +176,11 @@ export class Bridge {
   #timingStride;
   #timingNames = []; // by entry; a name never changes once its kind is set
 
-  // `memory`: the app's SharedArrayBuffer; `ptr`: byte address of the block.
+  // `memory`: the app's ArrayBuffer; `ptr`: byte address of the block.
   // Throws with a readable message if the block is not what this page expects.
   constructor(memory, ptr) {
-    if (!(memory instanceof SharedArrayBuffer)) {
-      throw new Error('bridge: expected the app memory as a SharedArrayBuffer');
+    if (!(memory instanceof ArrayBuffer)) {
+      throw new Error('bridge: expected the app memory as an ArrayBuffer');
     }
     // Everything in the block is a 32-bit word, read through word-indexed
     // views, so the address has to be a multiple of 4.

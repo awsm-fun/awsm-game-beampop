@@ -1,4 +1,4 @@
-# The render worker: WebGL2 on an OffscreenCanvas, driven by the bridge
+# The renderer: WebGL2 on the page's canvas, driven by the bridge
 # block that lives in the app's memory (see ../app/src/runtime/bridge.h).
 #
 # This is a standalone crate, not a workspace member: it is built with plain
@@ -61,11 +61,10 @@ version = "0.3.108"
 features = [
     "Blob",
     "console",
-    "DedicatedWorkerGlobalScope",
     "Event",
     "EventTarget",
     "ImageBitmap",
-    "OffscreenCanvas",
+    "HtmlCanvasElement",
     "Performance",
     "RequestCache",
     "Response",
@@ -80,6 +79,7 @@ features = [
     "WebGlTexture",
     "WebGlUniformLocation",
     "WebGlVertexArrayObject",
+    "Window",
 ]
 
 # `task renderer:dev`, which `task dev` runs on every save. Our own crate

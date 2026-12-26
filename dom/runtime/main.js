@@ -1,20 +1,18 @@
 // RUNTIME: shared by every game; your game goes in app/src/game/ and dom/game.js
 //
-// main.js — the main thread. Owns the canvas and the two workers, and hands
-// everything a player sees or presses to dom/game.js. No framework, no build
-// step.
+// main.js — starts everything and connects it, all on the page's one thread, and
+// hands everything a player sees or presses to dom/game.js. No framework, no
+// build step.
 //
-//   renderer/worker.js  draws into the canvas (transferred to it as an
-//                       OffscreenCanvas) from the snapshots the app publishes
-//   app/worker.js       runs the C app (your game and its runtime); all logic
-//                       and state live there
+//   renderer.js       runs the renderer (Rust), which draws into the canvas from
+//                     the snapshots the app publishes
+//   app.js            runs the C app (your game and its runtime); all logic and
+//                     state live there
 //
-// The app's memory holds the shared "bridge block" (see
-// app/src/runtime/bridge.h). When the app worker reports `ready`, this thread
-// forwards its memory to the renderer (`attach`) and keeps its own view
-// (bridge.js) to send input and read game events. After that, nothing
-// per-frame goes through postMessage; the only messages are rare ones, such
-// as a Settings change.
+// The app's memory holds the "bridge block" (see app/src/runtime/bridge.h).
+// Once the app is loaded, its memory goes to the renderer (`attach`), and this
+// keeps its own view (bridge.js) to send input and read game events. The
+// renderer's frame runs the app's steps, then draws them.
 //
 //   loading.js        the loading screen and the screens for errors
 //   kit/settings.js   resolution and anti-aliasing, and the canvas size that
@@ -27,10 +25,12 @@
 // the numbers live in the kit's Rust crates, which the renderer links.
 
 import { STORAGE_PREFIX, createGame } from '../game.js';
+import { load as loadApp } from './app.js';
 import { Bridge, RECORD } from './bridge.js';
 import { fatal, loadingDone, loadingDownload, loadingLog, loadingStart, loadingStep, showErrors } from './loading.js';
 import { Settings, resetSettingsIfAsked } from './kit/settings.js';
 import { Tuner } from './kit/tune.js';
+import { startRenderer as loadRenderer } from './renderer.js';
 import { SlowDevice } from './slow.js';
 import { installStats } from './kit/stats.js';
 import { fullscreenAvailable, installFullscreen, isFullscreen, toggleFullscreen } from './kit/fullscreen.js';
@@ -52,7 +52,7 @@ const KIT_WORDS = {
 
 // ── Errors ────────────────────────────────────────────────────────────────
 
-// Messages by source ('page', 'renderer', 'app'), so replacing the app worker
+// Messages by source ('page', 'renderer', 'app'), so replacing the app
 // can clear the old app's errors without hiding the renderer's.
 const errors = new Map();
 
@@ -74,37 +74,10 @@ function renderErrors() {
 // ── Start ─────────────────────────────────────────────────────────────────
 
 function main() {
-  if (!window.crossOriginIsolated) {
-    // In a release build, the service-worker shim reloads the page once it is
-    // installed; this first visit is expected to be un-isolated.
-    const shimReloading =
-      document.querySelector('script[src$="coi-serviceworker.js"]') !== null &&
-      'serviceWorker' in navigator &&
-      !navigator.serviceWorker.controller &&
-      window.isSecureContext;
-    if (shimReloading) {
-      loadingLog('enabling cross-origin isolation (the page reloads once)…');
-      return;
-    }
-    // There is nothing to fall back to: without isolation there is no shared
-    // memory, and so no bridge block. Say why, rather than failing later
-    // with an opaque error.
-    fatal(
-      'Cross-origin isolation is off, so there is no shared memory for the threads. The server has to ' +
-        'send COOP: same-origin and COEP: require-corp (`task dev` and `task serve` do), or the page ' +
-        'needs coi-serviceworker.js (`task build` adds it unless COI=0).',
-      { help: 'The page did not load the way it should. Try reloading it, or open it outside a private window.' },
-    );
-    return;
-  }
   const oldBrowser = {
     title: 'This browser is missing a piece',
     help: 'Beampop is drawn with WebGL2. A current Chrome, Edge, Firefox or Safari has it: try one of those, or update this one.',
   };
-  if (!('transferControlToOffscreen' in HTMLCanvasElement.prototype)) {
-    fatal('No OffscreenCanvas: the browser cannot hand the canvas to a worker.', oldBrowser);
-    return;
-  }
   if (typeof WebGL2RenderingContext === 'undefined') {
     fatal('No WebGL2: WebGL2RenderingContext is missing.', oldBrowser);
     return;
@@ -117,25 +90,24 @@ function main() {
   }
   loadingLog('main thread booting');
 
-  // dist/ root, so the renderer can resolve asset URLs from its worker.
+  // dist/ root, for the renderer's asset URLs.
   const baseUrl = new URL('./', document.baseURI).href;
 
-  // ── Renderer worker ──
+  // ── Renderer ──
   //
   // It starts by probing the GPU and posting `settings-options`: the
   // Settings menu, the defaults per device class and the resolution policy.
   // Only then can the page size the canvas and pick the anti-aliasing, so
   // `init` waits for it (see startRenderer below).
 
-  loadingLog('spawning render worker…');
-  const renderer = new Worker('renderer/worker.js', { type: 'module' });
+  loadingLog('starting the renderer…');
+  const renderer = loadRenderer({ baseUrl, onMessage: onRenderer });
   let settings = null; // once `settings-options` is in
   let tuner = null; // likewise
   let slowDevice = null; // likewise
   let simple = false; // what the renderer was told last
   let size = null; // the canvas's backing-store size the renderer has
-  renderer.addEventListener('message', (event) => {
-    const msg = event.data;
+  function onRenderer(msg) {
     if (msg?.type === 'settings-options') {
       startRenderer(msg);
       return;
@@ -184,13 +156,10 @@ function main() {
       default:
         console.warn('[renderer] unexpected message', msg);
     }
-  });
-  renderer.addEventListener('error', (event) => {
-    showError('renderer', event.message || 'the worker failed to load (see the console)');
-  });
+  }
   // The renderer's options are in: the Settings can work out the canvas
-  // size and the anti-aliasing. The size is set before the canvas is
-  // transferred; after that only the renderer can change it. The
+  // size and the anti-aliasing. From here on only the renderer changes the
+  // canvas's size. The
   // anti-aliasing comes with `init`, so the renderer is built with it
   // instead of recompiling right after start-up.
   function startRenderer(options) {
@@ -204,14 +173,8 @@ function main() {
       log: loadingLog,
     });
     size = settings.backing();
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const offscreen = canvas.transferControlToOffscreen();
     const { width, height } = size;
-    renderer.postMessage(
-      { type: 'init', canvas: offscreen, baseUrl, width, height, aa: settings.aa() },
-      [offscreen],
-    );
+    renderer.post({ type: 'init', canvas, baseUrl, width, height, aa: settings.aa() });
     // The kit's resolution auto-tuner (kit/tune.js): it follows the GPU
     // from the stats reports, never moves a resolution the user chose, and
     // under TAA moves TAA's render scale (`taa-scale`) before the canvas. When
@@ -224,7 +187,7 @@ function main() {
     slowDevice = slow;
     tuner = new Tuner({
       settings,
-      post: (msg) => renderer.postMessage(msg),
+      post: (msg) => renderer.post(msg),
       log: (line) => console.info(`[tune] ${line}`),
       banner: slow,
       onStruggling: () => slow.struggling(),
@@ -236,10 +199,10 @@ function main() {
       onResize(next) {
         if (next.width === size.width && next.height === size.height) return;
         size = next;
-        renderer.postMessage({ type: 'resize', width: size.width, height: size.height });
+        renderer.post({ type: 'resize', width: size.width, height: size.height });
       },
       onAntiAlias(mode) {
-        renderer.postMessage({ type: 'anti-alias', mode });
+        renderer.post({ type: 'anti-alias', mode });
       },
     });
     followDialog(document.getElementById('settings'));
@@ -282,60 +245,55 @@ function main() {
     },
   });
 
-  // ── App worker ──
+  // ── App ──
   //
-  // `app` is the current worker plus its bridge view (null until `ready`).
+  // `app` is the current one plus its bridge view (null until it is loaded).
   // Replaced wholesale by swapApp().
 
   let app = null;
 
-  function spawnApp() {
-    loadingLog('spawning app worker…');
-    const entry = { worker: new Worker('app/worker.js', { type: 'module' }), bridge: null };
+  async function startApp() {
+    loadingLog('starting the app…');
+    const entry = { stop: () => {}, bridge: null };
     app = entry;
-    entry.worker.addEventListener('message', (event) => {
-      if (app !== entry) return; // from a worker that has since been replaced
-      const msg = event.data;
-      if (msg?.type === 'ready') {
-        try {
-          entry.bridge = new Bridge(msg.memory, msg.bridgePtr);
-        } catch (err) {
-          showError('app', err.message);
-          return;
-        }
-        loadingStep('app ready');
-        renderer.postMessage({ type: 'attach', memory: msg.memory, bridgePtr: msg.bridgePtr });
-        game.attached();
-      } else if (msg?.type === 'error') {
-        showError('app', msg.message);
-      }
-    });
-    entry.worker.addEventListener('error', (event) => {
+    const failed = (error) => {
+      if (app !== entry) return; // it has since been replaced
+      console.error('[app]', error);
+      showError('app', error instanceof Error ? error.message : String(error));
+    };
+    try {
+      const { memory, bridgePtr, step, stop } = await loadApp(failed);
       if (app !== entry) return;
-      showError('app', event.message || 'the worker failed to load (see the console)');
-    });
+      entry.stop = stop;
+      entry.bridge = new Bridge(memory, bridgePtr);
+      loadingStep('app ready');
+      renderer.post({ type: 'attach', memory, bridgePtr, step });
+      game.attached();
+    } catch (error) {
+      failed(error);
+    }
   }
 
-  // Hot swap: replace the app worker with a freshly loaded one (the dev
-  // server's reload client calls this after an app rebuild). The renderer
-  // keeps showing the last frame, then resets its scene for the new app.
+  // Hot swap: replace the app with a freshly loaded one (the dev server's
+  // reload client calls this after an app rebuild). The renderer keeps
+  // showing the last frame, then resets its scene for the new app.
   function swapApp() {
     if (app) {
-      app.worker.terminate();
-      renderer.postMessage({ type: 'detach' });
+      app.stop();
+      renderer.post({ type: 'detach' });
     }
     app = null;
     clearErrors('app');
     game.detached();
-    spawnApp();
+    startApp();
   }
 
-  // The render worker measures and posts the numbers (the C app's too, from
+  // The renderer measures and posts the numbers (the C app's too, from
   // the bridge block); this shows them, and tells it which groups are open.
   const stats = installStats({
     prefix: STORAGE_PREFIX,
     panel: document.getElementById('stats'),
-    post: (msg) => renderer.postMessage(msg),
+    post: (msg) => renderer.post(msg),
     pagePart: 'game events + HUD',
   });
 
@@ -351,7 +309,7 @@ function main() {
     setSimple(on) {
       if (on === simple) return;
       simple = on;
-      renderer.postMessage({ type: 'simple', on });
+      renderer.post({ type: 'simple', on });
       tuner?.costChanged(); // it may find room for more pixels now
     },
     fullscreen: {
@@ -367,20 +325,6 @@ function main() {
   // page around it has to focus the frame (awsm.fun does, once it loads), or
   // the first press on the canvas takes the keyboard.
   window.focus();
-
-  // Leaving the page (a link, the back button) can keep it in the browser's
-  // back/forward cache instead of unloading it, and its workers go on running
-  // there: the renderer keeps drawing frames nobody sees, on the GPU the next
-  // page needs. A page put in that cache stops its workers, and one brought
-  // back from it starts again from the top.
-  window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) return;
-    renderer.terminate();
-    app?.worker.terminate();
-  });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) window.location.reload();
-  });
 
   // ── Per frame: input out, game events in (the app → dom ring) ──
 
@@ -408,7 +352,7 @@ function main() {
       return app?.bridge ?? null;
     },
   };
-  spawnApp();
+  startApp();
 }
 
 try {

@@ -7,16 +7,14 @@
 //
 // What it does beyond serving files:
 //
-//   * Sends the headers that make the page cross-origin isolated (needed for
-//     SharedArrayBuffer, i.e. shared wasm memory) and turns off caching:
-//       Cross-Origin-Opener-Policy: same-origin
-//       Cross-Origin-Embedder-Policy: require-corp
-//       Cache-Control: no-store
+//   * Turns off caching (Cache-Control: no-store). It sends no headers for
+//     cross-origin isolation: the game must run without, as it does in the
+//     iframe of a games portal.
 //
 //   * Watches the build stamps in the root (each build task writes its
 //     `<name>.stamp` LAST, so a stamp only changes once a build is complete)
 //     and tells open pages over Server-Sent Events:
-//       app.stamp            → "app": the page swaps the app worker in place
+//       app.stamp            → "app": the page swaps the app in place
 //                              (window.__awsm.swapApp), keeping the renderer
 //       any other *.stamp    → "reload": a full page reload (renderer.stamp,
 //                              dom.stamp, media.stamp)
@@ -82,8 +80,6 @@ function isDirectory(p) {
 // ── Responses ───────────────────────────────────────────────────────────────
 
 const BASE_HEADERS = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'require-corp',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
 };
@@ -139,7 +135,7 @@ const RELOAD_CLIENT = `
   events.addEventListener('message', (event) => {
     const { type } = JSON.parse(event.data);
     if (type === 'app' && typeof window.__awsm?.swapApp === 'function') {
-      console.info('[dev] app rebuilt: swapping the app worker');
+      console.info('[dev] app rebuilt: swapping the app');
       window.__awsm.swapApp();
     } else {
       console.info('[dev] rebuilt: reloading the page');
