@@ -31,15 +31,19 @@ scale of the node `Arena` in `scene.toml`. The game and the renderer both read i
 
 ## The balls
 
-Unit: metres and seconds. A ball always bounces off the floor to the height that belongs to its
-size, and always has the same speed over the floor, so a ball never runs out of energy.
+Unit: metres and seconds. Gravity is 12. A ball always has the same speed over the floor, and always bounces to
+the same height: that of its size, give or take up to 0.7, which each ball gets when it appears. Nothing takes
+that away, not even a touch by another ball.
+
+**Balls are above the middle of the arena about half of the time.** The carriage is, too, so there is as much
+to do for it at the top as at the bottom. The heights below are chosen for that.
 
 | Size | Radius | Bounces to (centre) | Over the floor | Points | Pops into |
 | --- | --- | --- | --- | --- | --- |
-| S | 0.36 | 2.9 | 3.9 | 400 | nothing |
-| M | 0.58 | 3.9 | 3.3 | 200 | 2 S |
-| L | 0.88 | 4.9 | 2.7 | 100 | 2 M |
-| XL | 1.3 | 5.0 | 2.2 | 50 | 2 L |
+| S | 0.36 | 4.3 | 3.9 | 400 | nothing |
+| M | 0.58 | 4.3 | 3.3 | 200 | 2 S |
+| L | 0.88 | 4.3 | 2.7 | 100 | 2 M |
+| XL | 1.3 | 4.4 | 2.2 | 50 | 2 L |
 
 **The halves of a ball dash away from the pole**, each its own way, glowing. For 0.7 s nothing can touch
 them, and they start at 2.5 times their speed. So popping a ball is never at once a second pop, or a hit: you see

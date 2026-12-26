@@ -23,8 +23,8 @@ static void drop_effects(void) {
     }
 }
 
-// Alone for three minutes, every size still bounces exactly to its height, at
-// its own speed.
+// Alone for three minutes, every ball still bounces exactly to the height it
+// began with, which is about that of its size, at its size's speed.
 static void test_energy(void) {
     harness_stage(&h);
     for (int size = BALL_S; size <= BALL_XL; ++size) {
@@ -38,6 +38,9 @@ static void test_energy(void) {
         int slot = ball_spawn(&h.runtime, h.game, BALL_CHROME, (ball_size)size);
         const game_ball *ball = &h.game->balls[slot];
         CHECK_NEAR(ball->radius, radius, 1e-6f);
+        float own = radius + ball->launch * ball->launch / (2.0f * GRAVITY);
+        CHECK_NEAR(own, height, 0.7f);
+        height = own;
         for (int i = 0; i < 4 * APP_STEP_HZ; ++i) {
             balls_update(&h.runtime, h.game, DT);
         }
@@ -60,7 +63,8 @@ static void test_energy(void) {
 }
 
 // A crowd for two minutes: nothing leaves, nothing sticks, nothing gets
-// faster.
+// faster or slower. And no size gathers at the bottom or at the top: each is in
+// the upper half about half of the time.
 static void test_crowd(void) {
     harness_stage(&h);
     harness_clear(&h);
@@ -70,11 +74,16 @@ static void test_crowd(void) {
         vec3 at = {-6.0f + 2.4f * (float)(i % 6), 1.5f + 0.15f * (float)i,
                    -3.0f + 3.0f * (float)(i / 6)};
         game_ball *ball = harness_ball(&h, BALL_CHROME, size, at);
+        // Give or take as much as the game does.
+        float higher = -0.7f + 0.35f * (float)(i / 4 % 5);
+        ball->launch = sqrtf(ball->launch * ball->launch + 2.0f * GRAVITY * higher);
         ball->hovering = false;
         ball->velocity.x = i % 2 != 0 ? ball->speed : -ball->speed;
     }
     static int together[CROWD][CROWD];
     int longest = 0;
+    int above[4] = {0};
+    int looks[4] = {0};
     for (int step = 0; step < 120 * APP_STEP_HZ; ++step) {
         balls_update(&h.runtime, h.game, DT);
         for (int i = 0; i < CROWD; ++i) {
@@ -92,7 +101,9 @@ static void test_crowd(void) {
                 float most = 0.5f * a->launch * a->launch + GRAVITY * a->radius;
                 float energy = GRAVITY * a->position.y + 0.5f * a->velocity.y * a->velocity.y;
                 // Only what it began with above its height, until the floor.
-                CHECK(step < 2 * APP_STEP_HZ || energy <= most * 1.01f + 0.05f);
+                CHECK(step < 2 * APP_STEP_HZ || fabsf(energy - most) <= most * 0.01f + 0.05f);
+                above[a->size] += a->position.y > 3.25f;
+                looks[a->size] += 1;
             }
         }
         if (step % 60 == 0) {
@@ -100,6 +111,9 @@ static void test_crowd(void) {
         }
     }
     CHECK(longest < APP_STEP_HZ * 3 / 2);
+    for (int size = BALL_S; size <= BALL_XL; ++size) {
+        CHECK_NEAR((float)above[size] / (float)looks[size], 0.5f, 0.13f);
+    }
     harness_close(&h);
 }
 

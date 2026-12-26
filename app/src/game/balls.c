@@ -13,20 +13,24 @@
 
 typedef struct size_def {
     float radius;
-    float height; // of its centre, at the top of a bounce
+    float height; // of its centre, at the top of a bounce, give or take HEIGHT_SPREAD
     float speed;
 } size_def;
 
+// All of them bounce so high that they are above the middle of the arena about
+// half of the time: the carriage finds as much to do up there as down here.
 static const size_def SIZES[BALL_SIZE_COUNT] = {
-    [BALL_S] = {0.36f, 2.9f, 3.9f},   [BALL_M] = {0.58f, 3.9f, 3.3f},
-    [BALL_L] = {0.88f, 4.9f, 2.7f},   [BALL_XL] = {1.3f, 5.0f, 2.2f},
+    [BALL_S] = {0.36f, 4.3f, 3.9f},   [BALL_M] = {0.58f, 4.3f, 3.3f},
+    [BALL_L] = {0.88f, 4.3f, 2.7f},   [BALL_XL] = {1.3f, 4.4f, 2.2f},
     [BALL_BOSS] = {1.5f, 4.6f, 1.9f},
 };
 
+// Each ball has a height of its own, so that they don't all turn at the same one
+// and two halves don't bounce in step.
+static constexpr float HEIGHT_SPREAD = 0.7f;
 static constexpr float CORE_SPEED_UP = 0.25f; // per hit
 static constexpr float FLOAT_SPEED = 1.1f;
 static constexpr float FLOAT_HEIGHT = 2.6f; // bubbles float around here
-static constexpr float SPLIT_RISE = 0.9f;   // how far new halves pop up
 
 // ── Counting ───────────────────────────────────────────────────────────────
 
@@ -81,8 +85,14 @@ int balls_of_kind(const game_state *game, ball_kind kind) {
 
 // ── Coming and going ───────────────────────────────────────────────────────
 
-static float launch_speed(const size_def *def) {
-    return sqrtf(2.0f * GRAVITY * (def->height - def->radius));
+static float launch_speed(const size_def *def, float higher) {
+    return sqrtf(2.0f * GRAVITY * (def->height + higher - def->radius));
+}
+
+// The square of its speed up or down where it is now, on the arc that belongs
+// to its size. Below 0: it is above that.
+static float speed_left(const game_ball *ball) {
+    return ball->launch * ball->launch - 2.0f * GRAVITY * (ball->position.y - ball->radius);
 }
 
 static int free_slot(const game_state *game) {
@@ -101,6 +111,7 @@ static int ball_create(game_state *game, ball_kind kind, ball_size size, vec3 po
         return slot;
     }
     const size_def *def = &SIZES[size];
+    float higher = kind == BALL_CORE ? 0.0f : random_between(game, -HEIGHT_SPREAD, HEIGHT_SPREAD);
     float speed = ball_kind_floats(kind) ? FLOAT_SPEED : def->speed;
     game->balls[slot] = (game_ball){
         .active = true,
@@ -109,7 +120,7 @@ static int ball_create(game_state *game, ball_kind kind, ball_size size, vec3 po
         .size = size,
         .radius = def->radius,
         .speed = speed,
-        .launch = launch_speed(def),
+        .launch = launch_speed(def, higher),
         .position = position,
         .velocity = vec3_scale(direction, speed),
         .rotation = quat_identity(),
@@ -147,7 +158,8 @@ int ball_spawn(runtime_state *runtime, game_state *game, ball_kind kind, ball_si
             best = spot;
         }
     }
-    best.y = ball_kind_floats(kind) ? FLOAT_HEIGHT : mixf(def->radius, def->height, 0.8f);
+    best.y = ball_kind_floats(kind) ? FLOAT_HEIGHT
+                                    : mixf(def->radius, def->height - HEIGHT_SPREAD, 0.9f);
 
     float angle = random_between(game, -PI, PI);
     int slot = ball_create(game, kind, size, best, (vec3){cosf(angle), 0.0f, sinf(angle)});
@@ -248,9 +260,8 @@ void ball_split(game_state *game, vec3 where, float from_radius, ball_size size)
             return;
         }
         game_ball *ball = &game->balls[slot];
-        // Not out of the carriage's reach.
-        float rise = clampf(CARRIAGE_HIGH + 0.3f - spot.y, 0.0f, SPLIT_RISE);
-        ball->velocity.y = sqrtf(2.0f * GRAVITY * rise);
+        // At once as high as it will always bounce.
+        ball->velocity.y = sqrtf(fmaxf(0.0f, speed_left(ball)));
         ball->formed = 1.0f;
         ball->grace = BALL_DASH_TIME;
         ball->dash = BALL_DASH_TIME;
@@ -360,12 +371,12 @@ static void move_ball(runtime_state *runtime, const game_state *game, game_ball 
 
 // ── Ball against ball ──────────────────────────────────────────────────────
 
-// Sets the vertical speed, but never to more energy than the ball had or than
-// a bounce off the floor gives it.
+// Sends the ball up or down after a touch, with all the speed that belongs to
+// its height: it loses nothing, however crowded the arena is. (One that was
+// dropped from higher up keeps what it has until the floor.)
 static void set_vertical(game_ball *ball, float up) {
-    float own = ball->launch * ball->launch - 2.0f * GRAVITY * (ball->position.y - ball->radius);
-    float most = sqrtf(fmaxf(own, ball->velocity.y * ball->velocity.y));
-    ball->velocity.y = clampf(up, -most, most);
+    float now = ball->velocity.y * ball->velocity.y;
+    ball->velocity.y = copysignf(sqrtf(fmaxf(speed_left(ball), now)), up);
 }
 
 // Gives the ball back its speed over the floor, never towards the other ball

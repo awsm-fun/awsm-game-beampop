@@ -134,7 +134,7 @@ typedef enum pole_state {
 
 // ── Tuning. Metres and seconds. ────────────────────────────────────────────
 
-static constexpr float GRAVITY = 10.0f;
+static constexpr float GRAVITY = 12.0f;
 
 static constexpr int HEARTS_MAX = 3;
 static constexpr int COMBO_MAX = 9;

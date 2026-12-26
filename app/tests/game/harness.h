@@ -190,7 +190,7 @@ static inline int harness_balls(const harness *h) {
 // purpose.
 static inline game_ball *harness_ball(harness *h, ball_kind kind, ball_size size, vec3 position) {
     static const float radii[] = {0.36f, 0.58f, 0.88f, 1.3f, 1.5f};
-    static const float heights[] = {2.9f, 3.9f, 4.9f, 5.0f, 4.6f};
+    static const float heights[] = {4.3f, 4.3f, 4.3f, 4.4f, 4.6f};
     static const float speeds[] = {3.9f, 3.3f, 2.7f, 2.2f, 1.9f};
     for (int i = 0; i < GAME_BALL_COUNT; ++i) {
         game_ball *ball = &h->game->balls[i];
