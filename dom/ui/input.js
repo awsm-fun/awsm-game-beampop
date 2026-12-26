@@ -1,5 +1,5 @@
 // input.js — keyboard, mouse, touch and gamepad, turned into what the game
-// understands: keys, a stick, a look, and fire. While a menu is open the same
+// understands: keys, a stick, a look, and hold. While a menu is open the same
 // devices move around in the menu, and the game hears nothing.
 
 import { OCTAGON, h, icon } from './dom.js';
@@ -12,16 +12,17 @@ const PAD_ZOOM = 5; // notches a second
 const REPEAT_FIRST = 0.38;
 const REPEAT_NEXT = 0.13;
 const PAD = { A: 0, B: 1, LEFT_TRIGGER: 6, RIGHT_TRIGGER: 7, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+const HOLD_BUTTONS = [PAD.A, PAD.LEFT_TRIGGER, PAD.RIGHT_TRIGGER];
 
-// send: { key(id, down), look(dx, dy, zoom), stick(x, y), flip() }
+// send: { key(id, down), look(dx, dy, zoom), stick(x, y), hold(on) }
 // playing(): whether the game takes input now
 // dialogOpen(): one of the kit's own dialogs is open and has the keyboard
-// onUsed(what): 'move', 'look' or 'fire' was used
+// onUsed(what): 'move', 'look' or 'hold' was used
 // onPad(): a button of the gamepad went down (the browser has no event for it)
-export function installInput({ canvas, root, menus, keyCodes, fireKey, send, playing, dialogOpen, onPause, onUsed, onPad }) {
+export function installInput({ canvas, root, menus, keyCodes, holdKey, send, playing, dialogOpen, onPause, onUsed, onPad }) {
   const held = new Set(); // keys the game has been told are down
   // Pressed in a menu and not let go yet: a held Space that started the game
-  // must not also fire.
+  // must not also hold.
   const spent = new Set();
 
   const setDevice = (device) => {
@@ -54,12 +55,12 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     // button.
     if (!playing() || held.has(key)) return;
     if (spent.has(event.code)) {
-      if (event.repeat && key === fireKey) return;
+      if (event.repeat && key === holdKey) return;
       spent.delete(event.code);
     }
     if (send.key(key, true) === false) return;
     held.add(key);
-    onUsed(key === fireKey ? 'fire' : 'move');
+    onUsed(key === holdKey ? 'hold' : 'move');
   });
 
   window.addEventListener('keyup', (event) => {
@@ -180,33 +181,39 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
 
   // ── Touch buttons ──
 
-  const fireButton = h('button', { type: 'button', class: 'fire', 'aria-label': 'Flip', tabindex: '-1' });
-  fireButton.innerHTML = `<svg viewBox="-6 -6 72 72" aria-hidden="true">
-    <path d="${OCTAGON}" class="fire-fill"/>
+  const holdButton = h('button', { type: 'button', class: 'hold', 'aria-label': 'Hold', tabindex: '-1' });
+  holdButton.innerHTML = `<svg viewBox="-6 -6 72 72" aria-hidden="true">
+    <path d="${OCTAGON}" class="hold-fill"/>
     <g fill="none" stroke="url(#beam-line)"><path d="${OCTAGON}" stroke-width="9" opacity=".1"/><path d="${OCTAGON}" stroke-width="5" opacity=".2"/>
-    <path d="${OCTAGON}" stroke-width="1.6"/></g></svg><span>FLIP</span>`;
-  // Every press counts, also while another button is still down.
-  const flip = () => {
-    send.flip();
-    onUsed('fire');
+    <path d="${OCTAGON}" stroke-width="1.6"/></g></svg><span>HOLD</span>`;
+  // The thumb and the gamepad can both hold; it ends when neither does.
+  const holding = new Set();
+  const setHold = (who, on) => {
+    const before = holding.size > 0;
+    if (on) holding.add(who);
+    else holding.delete(who);
+    if (holding.size > 0 === before) return;
+    send.hold(!before);
+    if (!before) onUsed('hold');
   };
-  fireButton.addEventListener('pointerdown', (event) => {
+  holdButton.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     if (!playing()) return;
-    fireButton.setPointerCapture(event.pointerId);
-    fireButton.classList.add('down');
-    flip();
+    holdButton.setPointerCapture(event.pointerId);
+    holdButton.classList.add('down');
+    setHold('touch', true);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    fireButton.addEventListener(type, () => {
-      fireButton.classList.remove('down');
+    holdButton.addEventListener(type, () => {
+      holdButton.classList.remove('down');
+      setHold('touch', false);
     });
   }
-  fireButton.addEventListener('contextmenu', (event) => event.preventDefault());
+  holdButton.addEventListener('contextmenu', (event) => event.preventDefault());
 
   const pauseButton = h('button', { type: 'button', class: 'pause-button', 'aria-label': 'Pause', tabindex: '-1', onclick: () => playing() && onPause() });
   pauseButton.append(icon('pause'));
-  const touch = h('div', { class: 'touch', hidden: true }, base, fireButton, pauseButton);
+  const touch = h('div', { class: 'touch', hidden: true }, base, holdButton, pauseButton);
   root.append(touch);
 
   // ── Gamepad ──
@@ -225,6 +232,7 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
         stickY = 0;
         padStickOn = false;
       }
+      setHold('pad', false);
       padDown = new Set();
       return;
     }
@@ -257,7 +265,9 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
       lookX += right.x * PAD_LOOK * dt;
       lookY -= right.y * PAD_LOOK * dt;
       zoom += (down.has(4) ? PAD_ZOOM * dt : 0) - (down.has(5) ? PAD_ZOOM * dt : 0);
-      if (pressed(PAD.A) || pressed(PAD.RIGHT_TRIGGER) || pressed(PAD.LEFT_TRIGGER)) flip();
+      // From a press on: the one that chose something in a menu doesn't hold.
+      if (HOLD_BUTTONS.some(pressed)) setHold('pad', true);
+      else if (!HOLD_BUTTONS.some((i) => down.has(i))) setHold('pad', false);
     }
     padDown = down;
   }
@@ -291,7 +301,8 @@ export function installInput({ canvas, root, menus, keyCodes, fireKey, send, pla
     stickY = 0;
     pointers.clear();
     canvas.classList.remove('dragging');
-    fireButton.classList.remove('down');
+    holdButton.classList.remove('down');
+    for (const who of [...holding]) setHold(who, false);
     lookX = 0;
     lookY = 0;
     zoom = 0;

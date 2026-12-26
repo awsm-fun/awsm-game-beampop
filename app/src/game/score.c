@@ -21,7 +21,7 @@ void score_reset(game_state *game) {
     game->combo = 1;
     game->best_combo = 1;
     game->pops = 0;
-    game->moves = 0;
+    game->holds = 0;
     game->hits_taken = 0;
     game->seconds_played = 0.0f;
 }
@@ -73,12 +73,10 @@ void score_send_phase(runtime_state *runtime, game_state *game) {
 
 void score_send_result(runtime_state *runtime, game_state *game) {
     const float values[] = {
-        (float)game->score,      (float)game->wave,
-        (float)game->best_combo, (float)game->pops,
-        (float)game->moves,      (float)game->hits_taken,
-        game->seconds_played,    game->phase == GAME_PHASE_WON ? 1.0f : 0.0f,
+        (float)game->score, (float)game->wave,       (float)game->best_combo, (float)game->pops,
+        (float)game->holds, (float)game->hits_taken, game->seconds_played,
     };
-    runtime_send_event_values(runtime, GAME_EVENT_RESULT, game->pole.position, values, 8);
+    runtime_send_event_values(runtime, GAME_EVENT_RESULT, game->pole.position, values, 7);
 }
 
 static float boss_health(const game_state *game) {
@@ -91,6 +89,12 @@ static float boss_health(const game_state *game) {
     return -1.0f;
 }
 
+// How much of Rush (1..0) or Drag (-1..0) is left.
+static float pace_left(const game_pole *pole) {
+    float left = ceilf(pole->pace_left / PACE_TIME * 100.0f) / 100.0f;
+    return pole->pace < 1.0f ? -left : left;
+}
+
 void score_update_hud(runtime_state *runtime, game_state *game, float dt) {
     game->hud_age += dt;
     // Coarse on purpose: a change too small to see is not worth a message.
@@ -98,7 +102,7 @@ void score_update_hud(runtime_state *runtime, game_state *game, float dt) {
         (float)game->score,
         (float)game->combo,
         (float)game->wave,
-        game->endless ? 0.0f : (float)CAMPAIGN_WAVES,
+        pace_left(&game->pole),
         (float)game->hearts,
         ceilf(game->time_left * 10.0f) / 10.0f,
         ceilf(game->pole.overdrive / OVERDRIVE_TIME * 100.0f) / 100.0f,

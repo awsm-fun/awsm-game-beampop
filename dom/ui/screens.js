@@ -15,16 +15,18 @@ const heading = (text, props = {}) => h('h2', { ...props, class: `heading ${prop
 
 const TIP_MS = 5200;
 const TIPS = [
-  'One press sends the cylinder to the other end. Always, at once.',
+  'The cylinder never rests. Hold it where you need it, then let go.',
   'Only the cylinder pops. The rest of the pole is your weak spot.',
-  'It pops what is in its way, up and down.',
+  'Time it: meet a ball where the cylinder is about to be.',
   'The pole turns red where a ball comes close.',
   'Orange explodes. Let it take friends along.',
   'Green turns the whole pole into a weapon.',
+  'Gold arrows speed the cylinder up. A blue hourglass slows it down.',
+  'There is no last wave. How far can you get?',
   'Every pop builds your combo. Being hit ends it.',
 ];
-const TIP_KEYS = 'W A S D moves the pole. SPACE flips the cylinder.';
-const TIP_TOUCH = 'Left thumb moves the pole. FLIP sends the cylinder.';
+const TIP_KEYS = 'W A S D moves the pole. Hold SPACE to stop the cylinder.';
+const TIP_TOUCH = 'Left thumb moves the pole. HOLD stops the cylinder.';
 
 // The logo's own life: a light that runs along the letters, and a beam that
 // pulses. Both are the same picture, masked (title.css).
@@ -243,18 +245,16 @@ export function creditsScreen({ menus }) {
   return { root };
 }
 
-// ── Results: game over and victory ────────────────────────────────────────
+// ── Results ────────────────────────────────────────
 
 const COUNT_SECONDS = 1.3;
 
-export function resultsScreen({ menus, onAgain, onContinue, onTitle }) {
+export function resultsScreen({ menus, onAgain, onTitle }) {
   const kicker = h('p', { class: 'kicker' });
-  const title = heading('', { class: 'results-title' });
+  const title = heading('GAME OVER', { class: 'results-title' });
   const score = h('div', { class: 'results-score digits' });
   const best = h('div', { class: 'results-best' });
   const again = hexButton('PLAY AGAIN', { onclick: onAgain });
-  const goOn = hexButton('KEEP GOING', { onclick: onContinue });
-  const againSmall = iconButton('restart', 'PLAY AGAIN', { onclick: onAgain });
   const cells = {};
   const cell = (name, label) => {
     cells[name] = h('b', { class: 'digits' });
@@ -277,9 +277,8 @@ export function resultsScreen({ menus, onAgain, onContinue, onTitle }) {
       cell('pops', 'POPS'),
       cell('time', 'TIME'),
     ),
-    goOn,
     again,
-    h('div', { class: 'choices' }, againSmall, iconButton('home', 'TITLE', { onclick: onTitle })),
+    h('div', { class: 'choices' }, iconButton('home', 'TITLE', { onclick: onTitle })),
   );
   let result = null;
   let since = 0;
@@ -290,21 +289,16 @@ export function resultsScreen({ menus, onAgain, onContinue, onTitle }) {
     setText(cells.pops, String(Math.round(result.pops * part)));
     setText(cells.time, formatTime(result.seconds * part));
   };
-  menus.add('results', { root, first: () => (goOn.hidden ? again : goOn) });
+  menus.add('results', { root, first: () => again });
   return {
     root,
     // `record`: the best score to compare with, 0 if this one is it.
     open(next, { isBest, record }) {
       result = next;
       since = 0;
-      root.classList.toggle('won', result.won);
-      kicker.textContent = result.won ? 'THE CORE IS GONE' : `YOU REACHED WAVE ${result.wave}`;
-      title.textContent = result.won ? 'YOU WON' : 'GAME OVER';
+      kicker.textContent = `YOU REACHED WAVE ${result.wave}`;
       best.classList.toggle('new', isBest);
       best.textContent = isBest ? 'NEW BEST' : record > 0 ? `best ${formatScore(record)}` : '';
-      goOn.hidden = !result.won;
-      again.hidden = result.won;
-      againSmall.hidden = !result.won;
       show(0);
       menus.open('results');
     },

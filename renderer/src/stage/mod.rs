@@ -40,16 +40,18 @@ const SLOT_CAMERA: usize = 34;
 /// wide a pixel is.
 const FOV_Y: f32 = 0.70;
 
-/// The kinds of balls the stage has to tell apart.
-const HEART: u32 = 3;
+/// The kinds of balls that are soap bubbles: Heart, Rush and Drag.
+const BUBBLES: [u32; 3] = [3, 5, 6];
+/// The colour of rings that belong to no ball (`bp_kind_color`).
+const PLAIN: f32 = 9.0;
 
 /// `GAME_FX_*` in app/src/game/game.h.
 mod fx {
     pub const BOUNCE: u32 = 1;
     pub const POP: u32 = 2;
     pub const BLAST: u32 = 3;
-    pub const FIRE: u32 = 4;
-    pub const STOP: u32 = 5;
+    pub const HOLD: u32 = 4;
+    pub const TURN: u32 = 5;
     pub const HURT: u32 = 6;
     pub const WAVE_START: u32 = 7;
     pub const WAVE_CLEAR: u32 = 8;
@@ -457,11 +459,18 @@ impl Stage {
                     life: 1.1,
                 });
             }
-            fx::FIRE => self.ripple(self.pole_at, Vec3::Y, 0.42, 5.0, 0.55),
-            fx::STOP => self.sparks.burst(&Burst {
+            fx::HOLD => {
+                // Taken: a ring on the floor and a flash. Let go: nothing to see but it going.
+                if event.variant == 1 {
+                    self.ripple(self.pole_at, Vec3::Y, 0.42, PLAIN, 0.55);
+                    let ink = Vec3::new(0.4, 0.9, 1.0);
+                    self.shell_on(true, 3.0, ink, Vec3::Y * at.y, 0.7, 1.15, 0.3);
+                }
+            }
+            fx::TURN => self.sparks.burst(&Burst {
                 at,
                 along: along * 1.5,
-                count: 10,
+                count: 6,
                 speed: 3.0,
                 size: 0.035,
                 ink: self.colors[2],
@@ -567,6 +576,8 @@ impl Stage {
             2 => Vec3::new(0.05, 1.0, 0.08),
             3 => Vec3::new(1.0, 0.16, 0.62),
             4 => Vec3::new(1.0, 0.06, 0.14),
+            5 => Vec3::new(1.0, 0.75, 0.05),
+            6 => Vec3::new(0.25, 0.55, 1.0),
             _ => self.colors[0].lerp(self.colors[1], 0.5) + Vec3::new(0.10, 0.25, 0.15),
         }
     }
@@ -726,7 +737,7 @@ impl Stage {
             let ball = slots.placement(i).filter(|p| p.size > 0.01);
             let shown = match ball {
                 None => Shown::Nothing,
-                Some(ball) if ball.params.x.round() as u32 == HEART => Shown::Bubble,
+                Some(ball) if BUBBLES.contains(&(ball.params.x.round() as u32)) => Shown::Bubble,
                 Some(_) => Shown::Solid,
             };
             if shown != view.shown {
@@ -748,6 +759,7 @@ impl Stage {
             if shown == Shown::Bubble {
                 renderer.place(view.bubble, place);
                 let numbers = Numbers {
+                    kind: look.x,
                     seed,
                     formed,
                     ..Numbers::default()

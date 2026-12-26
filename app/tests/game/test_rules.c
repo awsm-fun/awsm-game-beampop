@@ -14,8 +14,9 @@ static int count_size(ball_size size) {
 
 // The carriage as if it stood still at `height`.
 static void hold_carriage(float height) {
-    h.game->pole.state = POLE_HIGH;
+    h.game->pole.state = POLE_HELD_RISING;
     h.game->pole.carriage = height;
+    h.game->button = true;
 }
 
 static void test_splitting(void) {
@@ -102,22 +103,22 @@ static void test_carriage_and_pole(void) {
 // It pops what is in its way, up and down.
 static void test_passing_pops(void) {
     harness_stage(&h);
+    h.game->pole.state = POLE_RISING;
+    h.game->pole.carriage = CARRIAGE_LOW;
+    float way = (CARRIAGE_HIGH - CARRIAGE_LOW) / CARRIAGE_SPEED;
     (void)harness_ball(&h, BALL_CHROME, BALL_S, (vec3){0.0f, 2.9f, 0.7f});
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_run(&h, 0.3f);
+    harness_run(&h, way);
     CHECK(h.events[GAME_EVENT_POP] == 1);
-    CHECK(h.game->pole.state == POLE_HIGH);
     (void)harness_ball(&h, BALL_CHROME, BALL_S, (vec3){0.0f, 2.9f, -0.7f});
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_run(&h, 0.3f);
+    harness_run(&h, way);
     CHECK(h.events[GAME_EVENT_POP] == 2);
-    CHECK(h.game->pole.state == POLE_LOW);
     CHECK(h.game->hearts == HEARTS_MAX);
     harness_close(&h);
 }
 
 static void test_being_hurt(void) {
     harness_stage(&h);
+    hold_carriage(CARRIAGE_LOW);
     h.game->combo = 5;
     game_ball *ball = harness_ball(&h, BALL_CHROME, BALL_M, (vec3){0.5f, 3.0f, 0.0f});
     ball->velocity = (vec3){-ball->speed, 0.0f, 0.0f};
@@ -148,6 +149,7 @@ static void test_being_hurt(void) {
 
 static void test_harmless(void) {
     harness_stage(&h);
+    hold_carriage(CARRIAGE_LOW);
     (void)harness_ball(&h, BALL_VOLT, BALL_M, (vec3){0.3f, 3.0f, 0.0f});
     (void)harness_ball(&h, BALL_HEART, BALL_M, (vec3){-0.3f, 4.0f, 0.0f});
     game_ball *forming = harness_ball(&h, BALL_CHROME, BALL_M, (vec3){0.0f, 3.0f, 0.3f});
@@ -201,16 +203,17 @@ static void test_overdrive(void) {
     harness_step(&h);
     CHECK(h.events[GAME_EVENT_OVERDRIVE] == 1);
     harness_run(&h, 1.0f);
-    // All of the pole pops now, and the carriage still does as it is told.
+    // All of the pole pops now, and the carriage still goes up and down.
     (void)harness_ball(&h, BALL_CHROME, BALL_S, (vec3){0.0f, 6.0f, 0.3f});
     (void)harness_ball(&h, BALL_CHROME, BALL_S, (vec3){0.0f, 0.4f, 0.3f});
     harness_step(&h);
     CHECK(h.events[GAME_EVENT_POP] == 3);
     CHECK(h.game->hearts == HEARTS_MAX);
     CHECK_NEAR(harness_pose(&h, GAME_OBJ_STAGE).params[1], 0.8f, 0.03f);
-    harness_tap(&h, BRIDGE_KEY_SPACE);
+    float carriage = h.game->pole.carriage;
+    h.game->button = false;
     harness_run(&h, 0.3f);
-    CHECK(h.game->pole.state == POLE_LOW);
+    CHECK(h.game->pole.carriage > carriage);
     harness_run(&h, 3.8f);
     CHECK(h.game->pole.overdrive == 0.0f);
     // A moment to get away from what is near, then it hurts again.
@@ -243,16 +246,43 @@ static void test_heart(void) {
     // Not caught, it leaves.
     game_ball *heart = harness_ball(&h, BALL_HEART, BALL_M, (vec3){5.0f, 2.0f, 0.0f});
     heart->leaves = true;
-    heart->life = HEART_TIME;
-    harness_run(&h, HEART_TIME - 0.1f);
+    heart->life = HELPER_TIME;
+    harness_run(&h, HELPER_TIME - 0.1f);
     CHECK(heart->active && !heart->fading);
     harness_run(&h, 0.2f + BALL_FADE_TIME);
     CHECK(!heart->active);
     harness_close(&h);
 }
 
+// Rush and Drag change the carriage's speed for a while, and nothing else.
+static void test_rush_and_drag(void) {
+    static const ball_kind kinds[] = {BALL_RUSH, BALL_DRAG};
+    static const float paces[] = {RUSH_PACE, DRAG_PACE};
+    for (int i = 0; i < 2; ++i) {
+        harness_stage(&h);
+        hold_carriage(1.4f);
+        // The bare pole doesn't get it, and isn't hurt by it.
+        game_ball *item = harness_ball(&h, kinds[i], BALL_M, (vec3){0.0f, 5.0f, 0.3f});
+        harness_step(&h);
+        CHECK(item->active && h.game->hearts == HEARTS_MAX);
+        item->position.y = 2.0f;
+        harness_step(&h);
+        CHECK(!item->active && h.game->hearts == HEARTS_MAX);
+        h.game->button = false;
+        float from = h.game->pole.carriage;
+        harness_run(&h, 0.2f);
+        CHECK_NEAR(h.game->pole.carriage - from, CARRIAGE_SPEED * paces[i] * 0.2f, 0.01f);
+        CHECK_NEAR(h.event[GAME_EVENT_HUD].f[7], i == 0 ? 0.98f : -0.98f, 0.03f);
+        harness_run(&h, PACE_TIME);
+        CHECK(h.game->pole.pace == 1.0f);
+        CHECK_NEAR(h.event[GAME_EVENT_HUD].f[7], 0.0f, 0.0f);
+        harness_close(&h);
+    }
+}
+
 static void test_combo_and_points(void) {
     harness_stage(&h);
+    hold_carriage(CARRIAGE_LOW);
     (void)harness_ball(&h, BALL_CHROME, BALL_S, (vec3){0.0f, 0.36f, 0.7f});
     harness_step(&h);
     CHECK(h.game->score == 410); // 400, and a little for the height
@@ -272,18 +302,6 @@ static void test_combo_and_points(void) {
         harness_step(&h);
     }
     CHECK(h.game->combo == COMBO_MAX);
-    harness_close(&h);
-
-    // Sending the carriage around costs nothing.
-    harness_stage(&h);
-    h.game->combo = 3;
-    for (int i = 0; i < 4; ++i) {
-        harness_tap(&h, BRIDGE_KEY_SPACE);
-        harness_run(&h, 0.3f);
-    }
-    CHECK(h.game->combo == 3);
-    CHECK(h.events[GAME_EVENT_COMBO_LOST] == 0);
-    CHECK(h.game->moves == 4);
     harness_close(&h);
 }
 
@@ -351,6 +369,7 @@ int main(void) {
     test_nova();
     test_overdrive();
     test_heart();
+    test_rush_and_drag();
     test_combo_and_points();
     test_boss();
     test_slow_motion();

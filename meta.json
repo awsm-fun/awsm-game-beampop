@@ -2,7 +2,7 @@
   "slug": "beam-pop",
   "collection": "games",
   "title": "Beampop",
-  "blurb": "Slide a neon pole through a 3D arena, flip the cylinder from end to end to pop the balls, and keep them off the beam. Five waves, a boss, and then on without end",
+  "blurb": "Slide a neon pole through a 3D arena, time its restless cylinder to pop the balls, and keep them off the beam. Wave after wave, without end",
   "added": "2026-12-25",
   "tags": ["game", "c", "arcade"]
 }

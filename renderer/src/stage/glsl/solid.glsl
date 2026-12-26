@@ -78,8 +78,8 @@ if (c.b > 2.5) {
     glow = bp_ring(q, 0.39, 0.022, px) * 1.3 + bp_ring(q, 0.27, 0.020, px) * bp_dash(turn * 3.0 + time * 0.25, 0.75, px * 4.0) * 1.2 + bp_ring(q, 0.15, 0.030, px) * 1.3;
 }
 if (c.b > 0.5 && c.b < 1.5) {
-    // The carriage's screen, on three sides: arrows for where the next press
-    // sends it, or where it is going.
+    // The carriage's screen, on three sides: arrows for where it
+    // is going. Held, they stand still and its border lights up.
     // This is what the player drives, so it is the brightest thing there is.
     float u = (fract(uv.x * 3.0 + 0.75) - 0.5) * 2.0;    // -1..1 across a side
     float y = uv.y;                                        // 0..1 up the carriage
@@ -89,16 +89,17 @@ if (c.b > 0.5 && c.b < 1.5) {
     float pane = wide * tall;
     float inner = (1.0 - smoothstep(0.80 - soft, 0.80 + soft, abs(u))) * smoothstep(0.14 - soft, 0.14 + soft, y) * (1.0 - smoothstep(0.86 - soft, 0.86 + soft, y));
     float state = beam.y;
-    float way = state > 1.5 ? -1.0 : 1.0;            // up: at the foot, or rising
+    float way = state > 1.5 ? -1.0 : 1.0;            // up: rising, or held on its way up
     float moving = (state > 0.5 && state < 1.5) || state > 2.5 ? 1.0 : 0.0;
-    float speed = mix(0.9, 3.2, moving);
+    float speed = moving * 2.2;
     float k = (y - 0.5) * way * 3.3 + abs(u) * 1.15 - time * speed;
     float arrow = bp_dash(k, 0.42, soft * 6.0) * (1.0 - smoothstep(0.60 - soft, 0.60 + soft, abs(u))) * smoothstep(0.18, 0.24, y) * (1.0 - smoothstep(0.76, 0.82, y));
     vec3 ink = vec3(0.10, 0.80, 1.0);
-    ink = mix(ink, vec3(0.75, 1.0, 1.1), moving * 0.6);
+    float held = 1.0 - moving;
+    ink = mix(ink, vec3(0.80, 1.0, 1.1), held * 0.7);
     ink = mix(ink, vec3(0.15, 1.0, 0.3), smoothstep(0.0, 0.08, over) * 0.8);
     col = mix(col, ink * 0.26, pane);
-    col += ink * (arrow * 1.6 + (pane - inner) * 0.9) + vec3(0.9) * arrow;
+    col += ink * (arrow * 1.6 + (pane - inner) * (0.9 + held * 1.8)) + vec3(0.9) * arrow;
 }
 col += (tone * glow * 1.5 + vec3(0.25) * glow) * power;
 // Hurt: the whole pole blinks and can't be touched.

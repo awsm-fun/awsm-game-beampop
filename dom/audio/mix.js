@@ -2,6 +2,8 @@
 // number to turn while listening is here. The sounds themselves are made in the
 // audio editor (docs/sound.md).
 
+import { isCoreWave } from '../ui/protocol.js';
+
 // Levels are in dB: 0 is as the editor made it, −6 is half.
 export const gain = (db) => 10 ** (db / 20);
 
@@ -82,7 +84,6 @@ export const LAYERS = {
 };
 
 export const COMBO_FOR_LEAD = 5; // from this combo on, the lead joins early
-const BOSS_EVERY = 5;
 
 // Pops climb this scale with the combo: A minor pentatonic, in semitones.
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19];
@@ -113,13 +114,9 @@ export function layersFor({ phase, wave = 1, combo = 1, danger = false, overdriv
       return { pulse: 0.35 };
     case 'over':
       return { title_pad: 0.7 };
-    case 'won':
-      return { title_pad: 1, arp: 0.8 };
-    case 'cleared':
-      return { pulse: 0.8, bass: 0.7 };
     case 'ready':
     case 'playing': {
-      const boss = wave % BOSS_EVERY === 0;
+      const boss = isCoreWave(wave);
       const layers = { pulse: 1 };
       if (boss) Object.assign(layers, { boss_bass: 1, boss_drums: 1, boss_choir: 1, arp: 0.55 });
       else {

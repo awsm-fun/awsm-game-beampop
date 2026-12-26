@@ -1,14 +1,15 @@
 # Beampop
 
-**Buster Bros in a glass box.** Flip a glowing cylinder from end to end of its pole, pop
-the balls it touches, and keep them off the rest of the pole. Five waves, a boss, and then on without end.
+**Buster Bros in a glass box.** A glowing cylinder runs up and down its pole without a
+rest. Slide the pole, hold the cylinder at the right moment, pop the balls it touches, and keep them off
+the rest of the pole. The waves never end: how far can you get?
 
 ![The title screen the game grew from](docs/concept/title.webp)
 
 | Input | Effect |
 | --- | --- |
 | W A S D, arrows, left stick | move the pole |
-| Space, A, or the button on a touch screen | send the cylinder to the other end |
+| Hold Space, A, or the button on a touch screen | keep the cylinder where it is |
 | Drag, right stick | orbit the camera; wheel or pinch zooms |
 | Esc | pause |
 | M | sound on and off |

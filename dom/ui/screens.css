@@ -857,13 +857,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
   text-indent: 0.16em;
 }
 
-.results.won .heading {
-  text-shadow:
-    0 0 0.05em #fff,
-    0 0 0.35em var(--pink),
-    0 0 1em var(--blue);
-}
-
 .results > .label {
   margin-top: calc(12 * var(--u));
   letter-spacing: 0.3em;

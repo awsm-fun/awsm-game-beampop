@@ -10,10 +10,7 @@
 // a ball touches it.
 void rules_update(runtime_state *runtime, game_state *game, float dt);
 
-// Time is up: the same as being hurt, without a ball.
-void rules_time_up(runtime_state *runtime, game_state *game);
-
-// A heart back for a finished wave, if one is missing.
+// A heart back, if one is missing.
 void rules_give_heart(runtime_state *runtime, game_state *game);
 
 // Runs the game at `scale` of its speed for `seconds` of real time.

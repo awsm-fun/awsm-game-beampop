@@ -1,11 +1,11 @@
 // sound.js — what the game sounds like: turns its events into sounds. How loud
 // and how high is in mix.js, how it is played in engine.js.
 
-import { EVENT, FX, PHASE_NAMES } from '../ui/protocol.js';
+import { EVENT, FX, PHASE_NAMES, isCoreWave } from '../ui/protocol.js';
 import { Engine } from './engine.js';
 import { comboRate, layersFor, panOf, popName } from './mix.js';
 
-const CORE = 4;
+const [CORE, RUSH, DRAG] = [4, 5, 6]; // kinds of ball
 const LAST_SECONDS = 10;
 const [FOOT, TOP] = [0.5, 4.7]; // of the carriage's way, docs/design.md
 const RISING = 1; // the carriage's states
@@ -95,8 +95,7 @@ export class Sound {
   #onPhase(phase, wave) {
     this.#phase = phase;
     this.#wave = Math.max(wave, 1);
-    if (phase === 'won') this.#engine.play('victory');
-    if (!['ready', 'playing', 'cleared'].includes(phase)) this.#still();
+    if (!['ready', 'playing'].includes(phase)) this.#still();
     this.#score();
   }
 
@@ -124,16 +123,22 @@ export class Sound {
           play(last ? 'core_end' : 'core_hit', { pan: pan * 0.5 });
           if (last) this.#ended = performance.now();
         } else if (kind === 0 || kind === 1) play(popName(size), { rate: comboRate(this.#combo) });
-        else play('pop_m', { db: -5, rate: comboRate(this.#combo) });
+        else {
+          play('pop_m', { db: -5, rate: comboRate(this.#combo) });
+          // Rush winds up, Drag winds down: a fourth up, a fifth down.
+          if (kind === RUSH) play('volt', { pan: 0, db: -4, rate: 4 / 3 });
+          if (kind === DRAG) play('volt', { pan: 0, db: -4, rate: 2 / 3 });
+        }
         break;
       case FX.BLAST:
         if (performance.now() - this.#ended > 250) play('blast', { pan: pan * 0.6 });
         break;
-      case FX.FIRE:
-        play(up > 0 ? 'beam_rise' : 'beam_return');
+      case FX.HOLD: // `kind`: 1 taken, 0 let go
+        if (kind === 1) play('beam_ready');
+        else play(up > 0 ? 'beam_rise' : 'beam_return', { db: -7 });
         break;
-      case FX.STOP: // the direction points back: down from the cap, up from the foot
-        play(up < 0 ? 'beam_top' : 'beam_ready');
+      case FX.TURN: // once a second, for ever: a quiet beat to time by, higher at the top
+        play('beam_top', { db: -13, rate: up < 0 ? 1.15 : 0.85 });
         break;
       case FX.HURT:
         play('hurt', { pan: pan * 0.5 });
@@ -151,7 +156,7 @@ export class Sound {
         play('wave_start', { pan: 0 });
         break;
       case FX.WAVE_CLEAR:
-        play('wave_clear', { pan: 0 });
+        play(isCoreWave(kind) ? 'victory' : 'wave_clear', { pan: 0 });
         break;
       case FX.GAME_OVER:
         play('game_over', { pan: 0 });
@@ -165,7 +170,7 @@ export class Sound {
     const height = Math.min(Math.max((head - FOOT) / (TOP - FOOT), 0), 1);
     const under = state === RISING || state === FALLING;
     this.#engine.loop('beam_loop', {
-      level: under ? 1 : 0.14, // a hint of it is always there
+      level: under ? 0.4 : 0.1, // it nearly always travels: a hum to hear its height by
       rate: 0.94 + 0.14 * height,
       tone: 900 * 12 ** height,
       pan,
@@ -180,7 +185,7 @@ export class Sound {
 
   // The room, the heartbeat and the music follow how things stand.
   #score() {
-    const inPlay = ['ready', 'playing', 'cleared'].includes(this.#phase);
+    const inPlay = ['ready', 'playing'].includes(this.#phase);
     const danger = this.#phase === 'playing' && this.#hearts === 1;
     this.#engine.loop('hall_loop', { level: this.#phase === 'paused' ? 0.5 : 1, glide: 1 });
     this.#engine.loop('heart_loop', { level: danger ? 1 : 0, glide: 0.4 });

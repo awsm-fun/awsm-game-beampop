@@ -1,14 +1,16 @@
 // test_bot.c — a player made of code. It sees everything a fifth of a second
 // late, judges distances badly, and moves in eight directions like a
-// keyboard. If it can win, so can a person.
+// keyboard. How far it gets, a person can get.
 //
-//   ctest runs a few games and checks that the waves can be won.
+//   ctest runs a few games and checks that waves can be cleared and that
+//                                      tricks don't work.
 //   node build/wasm/test_bot.js 100    plays 100 games per wave and prints
 //                                      how they went, for tuning.
 
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/balls.h"
 #include "game/harness.h"
 
 static harness h;
@@ -50,7 +52,7 @@ static vec3 foresee(const game_ball *ball, float ahead) {
     float reach_z = 5.0f - ball->radius;
     p.x = fabsf(p.x) > reach_x ? copysignf(2.0f * reach_x, p.x) - p.x : p.x;
     p.z = fabsf(p.z) > reach_z ? copysignf(2.0f * reach_z, p.z) - p.z : p.z;
-    if (ball->kind == BALL_HEART) {
+    if (ball_kind_floats(ball->kind)) {
         p.y = ball->position.y;
         return p;
     }
@@ -65,7 +67,7 @@ static vec3 foresee(const game_ball *ball, float ahead) {
 }
 
 static bool dangerous(const game_ball *ball) {
-    return ball->kind != BALL_VOLT && ball->kind != BALL_HEART;
+    return ball->kind == BALL_CHROME || ball->kind == BALL_NOVA || ball->kind == BALL_CORE;
 }
 
 static bool visible(const game_ball *ball) {
@@ -78,10 +80,11 @@ static float gap_to(vec3 at, vec3 pole, float radius) {
     return sqrtf(dx * dx + dz * dz) - radius;
 }
 
-// What it can do: go one way, and send the carriage now, a little later, or not.
-enum { SAMPLES = 22, PRESSES = 5 };
+// What it can do: go one way, and hold the carriage from some moment to another.
+enum { SAMPLES = 22, HOLDS = 6 };
 static constexpr float SAMPLE = 1.0f / 30.0f;
-static const float PRESS_AT[PRESSES] = {99.0f, 0.0f, 0.1f, 0.2f, 0.32f};
+static const float HOLD_FROM[HOLDS] = {99.0f, 0.0f, 0.0f, 0.0f, 0.15f, 0.3f};
+static const float HOLD_TO[HOLDS] = {99.0f, 0.15f, 0.35f, 99.0f, 99.0f, 99.0f};
 
 static vec3 course[GAME_BALL_COUNT][SAMPLES];
 
@@ -100,19 +103,21 @@ static bool on_carriage(vec3 ball, float radius, float gap, float carriage) {
 }
 
 // Plays it through for a moment: how well does it end?
-static float judge(const game_ball *balls, int target, float x, float z, float press) {
+static float judge(const game_ball *balls, int target, float x, float z, int hold) {
     const game_pole *pole = &h.game->pole;
-    bool up = pole->state == POLE_RISING || pole->state == POLE_HIGH;
+    bool up = pole->state == POLE_RISING || pole->state == POLE_HELD_RISING;
     float carriage = pole->carriage;
     uint32_t done = 0;
-    float score = press < 1.0f ? -0.15f : 0.0f;
+    float score = hold > 0 ? -0.05f : 0.0f;
     for (int k = 0; k < SAMPLES; ++k) {
         float ahead = SAMPLE * (float)(k + 1);
-        if (press < ahead && press >= ahead - SAMPLE) {
-            up = !up;
+        if (ahead <= HOLD_FROM[hold] || ahead > HOLD_TO[hold]) {
+            carriage += (up ? 1.0f : -1.0f) * CARRIAGE_SPEED * pole->pace * SAMPLE;
+            if (carriage > CARRIAGE_HIGH || carriage < CARRIAGE_LOW) {
+                up = !up;
+                carriage = clampf(carriage, CARRIAGE_LOW, CARRIAGE_HIGH);
+            }
         }
-        carriage = clampf(carriage + (up ? 1.0f : -1.0f) * CARRIAGE_SPEED * SAMPLE, CARRIAGE_LOW,
-                          CARRIAGE_HIGH);
         vec3 at = {clampf(pole->position.x + x * POLE_SPEED * ahead, -7.3f, 7.3f), 0.0f,
                    clampf(pole->position.z + z * POLE_SPEED * ahead, -4.3f, 4.3f)};
         bool over = pole->overdrive > ahead;
@@ -203,24 +208,22 @@ static void bot_step(int step) {
         bool press = false;
         float c = cosf(h.game->camera.look_yaw);
         float s = sinf(h.game->camera.look_yaw);
-        for (int i = 0; i < 9 * PRESSES; ++i) {
+        for (int i = 0; i < 9 * HOLDS; ++i) {
             // The keys: eight ways on screen, or none.
-            int way = i / PRESSES;
+            int way = i / HOLDS;
             float x = way < 8 ? cosf((float)way * 0.7853982f) : 0.0f;
             float y = way < 8 ? sinf((float)way * 0.7853982f) : 0.0f;
-            float at = PRESS_AT[i % PRESSES];
-            float score = judge(balls, target, x * c - y * s, -x * s - y * c, at);
+            int hold = i % HOLDS;
+            float score = judge(balls, target, x * c - y * s, -x * s - y * c, hold);
             if (score > best) {
                 best = score;
                 move_x = x;
                 move_y = y;
-                press = at <= 0.0f;
+                press = HOLD_FROM[hold] <= 0.0f;
             }
         }
         harness_stick(&h, move_x, move_y);
-        if (press) {
-            harness_tap(&h, BRIDGE_KEY_SPACE);
-        }
+        harness_key(&h, BRIDGE_KEY_SPACE, press);
     }
     for (int i = 0; i < GAME_BALL_COUNT; ++i) {
         player.seen[step % MEMORY][i] = h.game->balls[i];
@@ -229,21 +232,22 @@ static void bot_step(int step) {
 }
 
 typedef struct outcome {
-    bool won;
+    int waves; // how many it cleared or outlived
     float seconds;
-    int hearts;
     int score;
 } outcome;
 
 typedef enum style {
     PLAYS,
     PLAYS_CASUALLY,
-    MASHES, // stands in the middle and hammers the trigger
-    WAITS,  // stands there and lets them roll in
+    MASHES,  // stands in the middle and hammers the key
+    WAITS,   // stands there with its hands off the keys
+    HOLDS_ON // stands there and never lets go of the key
 } style;
 
-// Plays from the start of `wave` until `last` is done or the hearts are gone.
-static outcome play(int wave, int last, uint32_t seed, style how) {
+// Plays from the start of `wave` until `waves` more have come or the hearts
+// are gone. `pace`: the carriage's, all the time (0: as the game has it).
+static outcome play(int wave, int waves, uint32_t seed, style how, float pace) {
     harness_open(&h);
     h.game->random ^= seed * 7919u;
     memset(&player, 0, sizeof player);
@@ -251,67 +255,67 @@ static outcome play(int wave, int last, uint32_t seed, style how) {
     player.can = how == PLAYS ? GOOD : CASUAL;
     harness_action(&h, GAME_ACTION_START, (float)wave);
     harness_step(&h);
-    int step = 0;
-    while (h.game->phase != GAME_PHASE_OVER && h.game->phase != GAME_PHASE_WON &&
-           !(h.game->wave == last && h.game->phase == GAME_PHASE_CLEARED)) {
+    for (int step = 0; h.game->phase != GAME_PHASE_OVER && h.game->wave < wave + waves; ++step) {
+        if (pace > 0.0f) {
+            h.game->pole.pace = pace;
+            h.game->pole.pace_left = 1.0f;
+        }
         if (how == PLAYS || how == PLAYS_CASUALLY) {
             bot_step(step);
-        } else {
-            if (how == MASHES && step % 10 == 0) {
-                harness_tap(&h, BRIDGE_KEY_SPACE);
-            }
-            harness_step(&h);
+            continue;
         }
-        step += 1;
+        if (how == MASHES && step % 10 == 0) {
+            harness_key(&h, BRIDGE_KEY_SPACE, step % 20 == 0);
+        } else if (how == HOLDS_ON && step == 240) {
+            harness_key(&h, BRIDGE_KEY_SPACE, true);
+        }
+        harness_step(&h);
     }
-    outcome result = {h.game->phase != GAME_PHASE_OVER, h.game->seconds_played, h.game->hearts,
-                      h.game->score};
+    outcome result = {h.game->wave - wave, h.game->seconds_played, h.game->score};
     harness_close(&h);
     return result;
 }
 
-static void print_row(const char *name, int runs, int wave, int last, style how) {
-    int won = 0;
-    int kept = 0;
+static int by_waves(const void *a, const void *b) {
+    return ((const outcome *)a)->waves - ((const outcome *)b)->waves;
+}
+
+enum { RUNS_MAX = 200, FAR = 60 };
+
+static void print_row(const char *name, int runs, style how, float pace) {
+    static outcome all[RUNS_MAX];
     float seconds = 0.0f;
-    float longest = 0.0f;
     long score = 0;
     for (int i = 0; i < runs; ++i) {
-        outcome o = play(wave, last, (uint32_t)i + 1u, how);
-        score += o.score;
-        if (o.won) {
-            won += 1;
-            kept += o.hearts;
-            seconds += o.seconds;
-            longest = fmaxf(longest, o.seconds);
-        }
+        all[i] = play(1, FAR, (uint32_t)i + 1u, how, pace);
+        seconds += all[i].seconds;
+        score += all[i].score;
     }
-    float wins = won > 0 ? (float)won : 1.0f;
-    printf("%-12s %2d  won %3d%%  %5.1f s (longest %5.1f)  %.2f hearts left  %ld points\n", name,
-           wave, won * 100 / runs, (double)(seconds / wins), (double)longest,
-           (double)((float)kept / wins), score / runs);
+    qsort(all, (size_t)runs, sizeof all[0], by_waves);
+    printf("%-14s ends in wave %2d (a tenth before %2d, a tenth after %2d)  %5.0f s  %7ld points\n",
+           name, all[runs / 2].waves + 1, all[runs / 10].waves + 1, all[runs * 9 / 10].waves + 1,
+           (double)(seconds / (float)runs), score / runs);
+    (void)fflush(stdout);
 }
 
 static void print_table(int runs) {
-    for (int wave = 1; wave <= 10; ++wave) {
-        print_row(GOOD.name, runs, wave, wave, PLAYS);
-        print_row(CASUAL.name, runs, wave, wave, PLAYS_CASUALLY);
-    }
-    print_row("good, all", runs, 1, CAMPAIGN_WAVES, PLAYS);
-    print_row("casual, all", runs, 1, CAMPAIGN_WAVES, PLAYS_CASUALLY);
-    print_row("mashes, all", runs, 1, CAMPAIGN_WAVES, MASHES);
-    for (int wave = 1; wave <= CAMPAIGN_WAVES; ++wave) {
-        print_row("mashes", runs, wave, wave, MASHES);
-        print_row("waits", runs, wave, wave, WAITS);
-    }
+    runs = runs < RUNS_MAX ? runs : RUNS_MAX;
+    print_row(GOOD.name, runs, PLAYS, 0.0f);
+    print_row(CASUAL.name, runs, PLAYS_CASUALLY, 0.0f);
+    print_row("mashes", runs, MASHES, 0.0f);
+    print_row("waits", runs, WAITS, 0.0f);
+    print_row("holds on", runs, HOLDS_ON, 0.0f);
+    // What Rush and Drag are worth, if they never ended.
+    print_row("casual, rush", runs, PLAYS_CASUALLY, RUSH_PACE);
+    print_row("casual, drag", runs, PLAYS_CASUALLY, DRAG_PACE);
 }
 
-static int wins(int wave, int runs, style how) {
-    int won = 0;
+static float average(style how, int runs) {
+    int waves = 0;
     for (int i = 0; i < runs; ++i) {
-        won += play(wave, wave, 100u + (uint32_t)i, how).won;
+        waves += play(1, 8, 100u + (uint32_t)i, how, 0.0f).waves;
     }
-    return won;
+    return (float)waves / (float)runs;
 }
 
 int main(int argc, char **argv) {
@@ -319,15 +323,11 @@ int main(int argc, char **argv) {
         print_table(atoi(argv[1]));
         return EXIT_SUCCESS;
     }
-    CHECK(wins(1, 8, PLAYS) >= 7);
-    CHECK(wins(3, 6, PLAYS) >= 3);
-    CHECK(wins(5, 6, PLAYS) >= 2);
-    // It takes more than to stand there.
-    int hammered = 0;
-    for (uint32_t i = 0; i < 6; ++i) {
-        hammered += play(1, CAMPAIGN_WAVES, 100u + i, MASHES).won;
-    }
-    CHECK(hammered <= 1);
-    CHECK(wins(4, 8, WAITS) <= 3);
+    float good = average(PLAYS, 6);
+    CHECK(good >= 4.0f);
+    // It takes more than to stand there, whatever you do with the key.
+    CHECK(average(MASHES, 6) <= 0.4f * good);
+    CHECK(average(WAITS, 6) <= 0.4f * good);
+    CHECK(average(HOLDS_ON, 6) <= 0.4f * good);
     return check_report();
 }

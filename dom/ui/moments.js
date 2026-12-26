@@ -11,7 +11,7 @@
 import { h, setText } from './dom.js';
 import { PopChain } from './chain.js';
 import { formatScore } from './format.js';
-import { KINDS, waveName } from './protocol.js';
+import { KINDS, isCoreWave, waveName } from './protocol.js';
 
 const POOL = 20;
 const POP_MS = 680;
@@ -112,7 +112,7 @@ export class Moments {
     banner.hidden = true;
     banner.dataset.tone = tone;
     banner.style.setProperty('--stay', `${ms}ms`);
-    banner.replaceChildren(...children);
+    banner.replaceChildren(...children.filter(Boolean));
     void banner.offsetWidth; // restarts its animations (rare, and never while popping)
     banner.hidden = false;
     this.#bannerTimer = setTimeout(() => {
@@ -122,9 +122,9 @@ export class Moments {
 
   waveStart(wave) {
     this.#show(
-      wave === 5 ? 'core' : 'wave',
+      isCoreWave(wave) ? 'core' : 'wave',
       1250,
-      h('span', { class: 'banner-kicker' }, 'GET READY'),
+      wave === 1 ? h('span', { class: 'banner-kicker' }, 'GET READY') : null,
       h('strong', { class: 'digits' }, `WAVE ${wave}`),
       h('span', { class: 'banner-name' }, waveName(wave)),
     );
@@ -135,7 +135,7 @@ export class Moments {
       h('span', { class: 'banner-bonus' }, label, h('b', { class: 'digits' }, sign(points)));
     this.#show(
       'cleared',
-      1900,
+      1500,
       h('strong', { class: 'digits' }, 'CLEARED'),
       h(
         'div',
@@ -144,10 +144,6 @@ export class Moments {
         untouched > 0 ? row('NOT A SCRATCH', untouched) : null,
       ),
     );
-  }
-
-  timeUp() {
-    this.#show('danger', 1300, h('strong', { class: 'digits' }, 'TIME UP'), h('span', { class: 'banner-name' }, 'A heart for 30 more seconds'));
   }
 
   // ── The edge of the screen ──

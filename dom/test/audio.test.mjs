@@ -38,7 +38,7 @@ test('the music grows wave by wave, and the boss has its own', () => {
   assert.ok(!heard({ phase: 'playing', wave: 5 }).includes('drums'));
   assert.ok(heard({ phase: 'playing', wave: 10 }).includes('boss_bass'));
   assert.ok(heard({ phase: 'playing', wave: 1, combo: 9 }).includes('lead'));
-  for (const phase of ['title', 'ready', 'playing', 'cleared', 'over', 'won', 'paused']) {
+  for (const phase of ['title', 'ready', 'playing', 'over', 'paused']) {
     for (const name of Object.keys(layersFor({ phase, wave: 5 }))) assert.ok(name in LAYERS, name);
   }
 });
@@ -54,7 +54,7 @@ function listen() {
   };
   const sound = new Sound({ engine });
   const send = (id, ...values) => sound.onEvent(id, (i) => values[i] ?? 0);
-  const hud = ({ combo = 1, hearts = 3, time = 60, overdrive = 0, boss = -1 } = {}) => send(EVENT.HUD, 0, combo, 1, 5, hearts, time, overdrive, boss);
+  const hud = ({ combo = 1, hearts = 3, time = 60, overdrive = 0, boss = -1 } = {}) => send(EVENT.HUD, 0, combo, 1, 0, hearts, time, overdrive, boss);
   return { heard, send, hud, names: () => heard.played.map(({ name }) => name) };
 }
 
@@ -69,22 +69,31 @@ test('the boss: five hits, then its end instead of a blast', () => {
   assert.deepEqual(names(), [...Array(5).fill('core_hit'), 'core_end']);
 });
 
-test('the carriage: up, clunk, down, click, and a hum on the way', () => {
+test('the carriage: a hum on its way, a click when it is held, a beat at the ends', () => {
   const { heard, send, names } = listen();
   send(EVENT.PHASE, 2, 1);
-  send(EVENT.FX, FX.FIRE, 0, 1, 0, 1);
   send(EVENT.MOTION, 2, 1, 0, 0);
   const under = heard.loops.beam_loop;
-  send(EVENT.FX, FX.STOP, 0, 1, 0, -1);
-  send(EVENT.MOTION, 4.7, 2, 0, 0);
-  assert.ok(heard.loops.beam_loop < under / 4);
-  send(EVENT.FX, FX.FIRE, 0, 1, 0, -1);
-  send(EVENT.FX, FX.STOP, 0, 1, 0, 1);
-  assert.deepEqual(names(), ['beam_rise', 'beam_top', 'beam_return', 'beam_ready']);
+  send(EVENT.FX, FX.HOLD, 0, 1, 1, 1);
+  send(EVENT.MOTION, 2, 0, 0, 0);
+  assert.ok(heard.loops.beam_loop < under / 2);
+  send(EVENT.FX, FX.HOLD, 0, 1, 0, 1);
+  send(EVENT.FX, FX.TURN, 0, 1, 0, -1);
+  send(EVENT.FX, FX.HOLD, 0, 1, 0, -1);
+  send(EVENT.FX, FX.TURN, 0, 1, 0, 1);
+  assert.deepEqual(names(), ['beam_ready', 'beam_rise', 'beam_top', 'beam_return', 'beam_top']);
   send(EVENT.MOTION, 2, 1, 1, 0);
-  send(EVENT.PHASE, 6, 1); // paused
+  send(EVENT.PHASE, 4, 1); // paused
   assert.equal(heard.loops.beam_loop, 0);
   assert.equal(heard.loops.motor_loop, 0);
+});
+
+test('beating the boss is a victory, any other wave a relief', () => {
+  const { send, names } = listen();
+  send(EVENT.PHASE, 2, 4);
+  send(EVENT.FX, FX.WAVE_CLEAR, 0, 1, 4, 1);
+  send(EVENT.FX, FX.WAVE_CLEAR, 0, 1, 10, 1);
+  assert.deepEqual(names(), ['wave_clear', 'victory']);
 });
 
 test('the last heart beats, the last ten seconds tick', () => {

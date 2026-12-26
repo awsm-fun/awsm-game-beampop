@@ -1,4 +1,4 @@
-// pole.h — moving the pole and sending its carriage up and down.
+// pole.h — moving the pole, and its carriage that goes up and down.
 
 #ifndef POLE_H
 #define POLE_H
@@ -10,16 +10,22 @@
 // on the title.
 typedef struct pole_input {
     vec3 move; // along the floor, in the world; at most 1 long
-    bool tap;  // send the carriage to the other end
+    bool hold; // the carriage stays where it is
 } pole_input;
 
-// Back to rest at the foot, where it stands.
+// The carriage starts again at the foot; the pole stays where it stands.
 void pole_reset(game_pole *pole);
 
 // Reads the keys, the stick and the button.
 pole_input pole_read_input(const runtime_state *runtime, const game_state *game);
 
-void pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt);
+// `dt`: the player's time. `world_dt`: the world's, which big moments slow down.
+// The carriage goes by that one, so that it keeps step with the balls.
+void pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt,
+                 float world_dt);
+
+// The carriage goes at `pace` times its speed for a while (Rush and Drag).
+void pole_set_pace(game_pole *pole, float pace);
 
 void pole_start_overdrive(runtime_state *runtime, game_state *game);
 

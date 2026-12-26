@@ -116,8 +116,12 @@ vec3 bp_kind_color(float kind) {
     if (kind < 2.5) { return vec3(0.03, 1.0, 0.05); }
     if (kind < 3.5) { return vec3(1.0, 0.12, 0.62); }
     if (kind < 4.5) { return vec3(1.0, 0.04, 0.10); }
+    if (kind < 5.5) { return vec3(1.0, 0.72, 0.04); }
+    if (kind < 6.5) { return vec3(0.22, 0.50, 1.0); }
     return vec3(0.4, 0.75, 1.0);
 }
+// Soap bubbles: they are seen through, and never hurt.
+bool bp_is_bubble(float kind) { return (kind > 2.5 && kind < 3.5) || kind > 4.5; }
 
 // ── The neon frame, seen along a ray ───────────────────────────────────────
 
@@ -312,12 +316,12 @@ BpFar bp_ball_far(int i, vec3 n, vec3 rd) {
     vec4 look = bp_world[BP_LOOKS + i];
     float rim = bp_pow(1.0 - max(dot(-rd, n), 0.0), 3.0);
     float there = smoothstep(0.0, 0.7, look.z);
+    if (bp_is_bubble(look.x)) {
+        return BpFar(bp_kind_color(look.x) * (0.12 + rim * 1.4) * there, 0.0, 0.0);
+    }
     if (look.x < 0.5 || look.x > 3.5) {
         vec3 core = vec3(1.0, 0.05, 0.1) * (0.4 + look.y) * step(3.5, look.x);
         return BpFar((vec3(0.35, 0.55, 1.1) * rim * 0.9 + core) * there, 0.8 * there, 0.8 * there);
-    }
-    if (look.x > 2.5) {
-        return BpFar(vec3(1.0, 0.2, 0.7) * (0.12 + rim * 1.4) * there, 0.0, 0.0);
     }
     float light = 0.35 + 0.65 * max(dot(n, normalize(vec3(-0.4, 0.8, 0.4))) * 0.5 + 0.5, 0.0);
     return BpFar(bp_kind_color(look.x) * light * (1.0 + look.y * 2.0) * there, 0.0, 0.12 * there);

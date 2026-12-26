@@ -6,7 +6,7 @@
     <title>Beampop</title>
     <meta
       name="description"
-      content="Slide your pole through a neon arena, flip the cylinder, and pop everything that bounces."
+      content="Slide your pole through a neon arena, time the cylinder, and pop everything that bounces."
     />
     <meta name="theme-color" content="#04010d" />
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
@@ -47,8 +47,8 @@
     <link rel="modulepreload" href="runtime/kit/fullscreen.js" />
     <script type="module" src="runtime/main.js"></script>
   </head>
-  <!-- data-phase says where the game is, for scripts: boot, title, ready, playing, cleared, over,
-       won, paused or error. -->
+  <!-- data-phase says where the game is, for scripts: boot, title, ready, playing, over, paused
+       or error. -->
   <body data-phase="boot">
     <!-- tabindex: focusable, so pressing it takes the keyboard (see ui/input.js). -->
     <canvas id="view" tabindex="-1" aria-label="The arena"></canvas>

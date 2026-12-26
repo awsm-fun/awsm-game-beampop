@@ -28,6 +28,9 @@ export class Hud {
   #bossFill = h('i');
   #drive;
   #driveFill = h('i');
+  #pace;
+  #paceName = h('span', { class: 'label' });
+  #paceFill = h('i');
   #hint;
   #used = new Set();
   #shown = 0; // the score on screen, running after the real one
@@ -46,7 +49,7 @@ export class Hud {
       { class: 'hud-hint', 'aria-hidden': 'true' },
       h('span', { class: 'hint-keys', 'data-use': 'move' }, key('W'), key('A'), key('S'), key('D'), h('em', {}, 'move pole')),
       h('span', { class: 'hint-keys', 'data-use': 'look' }, mouseIcon(), h('em', {}, 'orbit camera')),
-      h('span', { class: 'hint-keys', 'data-use': 'fire' }, key('SPACE', true), h('em', {}, 'flip')),
+      h('span', { class: 'hint-keys', 'data-use': 'hold' }, key('SPACE', true), h('em', {}, 'hold cylinder')),
     );
     this.#boss = h(
       'div',
@@ -60,6 +63,7 @@ export class Hud {
       h('span', { class: 'label' }, 'OVERDRIVE'),
       h('div', { class: 'bar-track' }, this.#driveFill),
     );
+    this.#pace = h('div', { class: 'hud-drive hud-pace', hidden: true }, this.#paceName, h('div', { class: 'bar-track' }, this.#paceFill));
     this.root = h(
       'div',
       { class: 'hud', hidden: true },
@@ -71,11 +75,12 @@ export class Hud {
         h('div', { class: 'hud-combo-box' }, this.#combo, this.#lost),
       ),
       h('div', { class: 'hud-corner hud-wave' }, h('span', { class: 'label' }, 'WAVE'), this.#wave),
-      h('div', { class: 'hud-corner hud-time' }, h('span', { class: 'label' }, 'TIME'), this.#time),
+      h('div', { class: 'hud-corner hud-time' }, h('span', { class: 'label' }, 'NEXT WAVE'), this.#time),
       this.#heartBox,
       this.#note,
       this.#boss,
       this.#drive,
+      this.#pace,
       this.#hint,
     );
   }
@@ -94,19 +99,12 @@ export class Hud {
     for (const heart of this.#hearts) this.#setHeart(heart, true, false);
   }
 
-  // state: { score, combo, wave, waves, hearts, time, overdrive, boss }
+  // state: { score, combo, wave, pace (1..0 Rush, -1..0 Drag), hearts, time, overdrive, boss }
   update(state) {
     const before = this.#state;
     this.#state = { ...state };
 
-    if (state.wave !== before?.wave || state.waves !== before?.waves) {
-      const digits = String(Math.max(state.wave, 1));
-      this.#wave.replaceChildren(
-        digits,
-        h('span', { class: 'slash' }, '/'),
-        state.waves > 0 ? String(state.waves) : icon('endless', 'endless'),
-      );
-    }
+    setText(this.#wave, String(Math.max(state.wave, 1)));
 
     if (state.combo > 1 && state.combo !== before?.combo) {
       setText(this.#combo, `combo x${state.combo}`);
@@ -131,6 +129,11 @@ export class Hud {
     this.#time.parentElement.classList.toggle('hurry', hurry);
 
     this.#bar(this.#boss, this.#bossFill, state.boss >= 0, state.boss);
+    if (state.pace !== 0) {
+      setText(this.#paceName, state.pace > 0 ? 'RUSH' : 'DRAG');
+      this.#pace.dataset.kind = state.pace > 0 ? 'rush' : 'drag';
+    }
+    this.#bar(this.#pace, this.#paceFill, state.pace !== 0, Math.abs(state.pace));
     this.#bar(this.#drive, this.#driveFill, state.overdrive > 0, state.overdrive);
   }
 

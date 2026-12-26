@@ -61,16 +61,6 @@
   align-items: center;
 }
 
-.slash {
-  margin: 0 0.1em 0 0.06em;
-}
-
-.endless {
-  width: 1.35em;
-  height: 1.35em;
-  margin: -0.2em 0 -0.2em 0.06em;
-}
-
 .hud-combo-box {
   position: relative;
   height: calc(26 * var(--u));
@@ -317,6 +307,19 @@ kbd.wide {
   background: linear-gradient(90deg, #14c93a, #b6ff5a);
 }
 
+/* Rush and Drag: over overdrive's bar, both can be on. */
+.hud-pace {
+  bottom: calc(var(--bottom) + 150 * var(--u));
+}
+
+.hud-pace .label {
+  color: var(--kind);
+}
+
+.hud-pace .bar-track i {
+  background: var(--kind);
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -376,32 +379,32 @@ kbd.wide {
   opacity: 0.9;
 }
 
-.fire,
+.hold,
 .pause-button {
   position: absolute;
   pointer-events: auto;
   touch-action: none;
 }
 
-.fire {
+.hold {
   right: calc(var(--right) + 18px);
   bottom: calc(var(--bottom) + 18px);
   width: 132px;
   height: 132px;
 }
 
-.fire svg {
+.hold svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.fire-fill {
+.hold-fill {
   fill: rgba(22, 3, 52, 0.62);
 }
 
-.fire span {
+.hold span {
   position: relative;
   font-size: 23px;
   font-weight: 700;
@@ -410,11 +413,11 @@ kbd.wide {
   text-shadow: 0 0 14px rgba(210, 75, 255, 0.95);
 }
 
-.fire.down {
+.hold.down {
   transform: scale(0.94);
 }
 
-.fire.down .fire-fill {
+.hold.down .hold-fill {
   fill: rgba(170, 60, 255, 0.6);
 }
 
@@ -490,6 +493,10 @@ kbd.wide {
     bottom: calc(var(--bottom) + 24px);
     width: min(230px, 26vw);
   }
+
+  .hud-pace {
+    bottom: calc(var(--bottom) + 62px);
+  }
 }
 
 @media (orientation: portrait) {
@@ -502,6 +509,10 @@ kbd.wide {
     .hud-drive {
       bottom: calc(var(--bottom) + 176px);
       width: 56vw;
+    }
+
+    .hud-pace {
+      bottom: calc(var(--bottom) + 214px);
     }
 
     .stick {

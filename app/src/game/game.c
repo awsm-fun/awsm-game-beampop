@@ -1,8 +1,9 @@
 // YOUR GAME: start here
 //
-// game.c — the hooks the runtime calls, and the phases of a run: title, get
-// ready, playing, cleared, over, won, paused. The rules are in docs/design.md;
-// game.h says which file has which part of them.
+// game.c — the hooks the runtime calls, and the phases: title, get ready,
+// playing, over, paused. A run has no end but the last heart: its waves follow
+// each other while playing. The rules are in docs/design.md; game.h says which
+// file has which part of them.
 
 #include "game/game.h"
 #include "game/fx.h"
@@ -60,25 +61,21 @@ static void go_to_title(runtime_state *runtime, game_state *game) {
     score_reset(game);
     game->hearts = HEARTS_MAX;
     game->wave = 1;
-    game->endless = false;
     game->time_left = 0.0f;
     game->slow_left = 0.0f;
     attract_begin(game);
     enter(runtime, game, GAME_PHASE_TITLE);
 }
 
+// Everything that is there stays: the next wave comes on top.
 static void begin_wave(runtime_state *runtime, game_state *game, int number) {
-    balls_fade(game, BALLS_ALL);
-    game->pole.overdrive = 0.0f;
-    game->pole.hurt = 0.0f;
     game->wave = number;
-    game->endless = number > CAMPAIGN_WAVES;
-    wave_plan(&game->plan, number);
+    wave_plan(&game->plan, number, game->seed);
     game->wave_clock = 0.0f;
     game->time_left = game->plan.time;
+    game->rest = 0.0f;
+    game->join_quiet = 0.0f;
     game->untouched = true;
-    game->slow_left = 0.0f;
-    enter(runtime, game, GAME_PHASE_READY);
     fx_play(runtime, GAME_FX_WAVE_START, game->pole.position, VEC3_UP, 1.0f, (uint32_t)number);
 }
 
@@ -90,16 +87,20 @@ static void start_run(runtime_state *runtime, game_state *game, int wave) {
     score_reset(game);
     game->hearts = HEARTS_MAX;
     game->kinds_seen = 0;
+    game->slow_left = 0.0f;
+    game->seed = game->random;
+    balls_fade(game, BALLS_ALL);
+    enter(runtime, game, GAME_PHASE_READY);
     begin_wave(runtime, game, wave < 1 ? 1 : wave);
 }
 
+// Nothing left that hurts. Play goes on, and the next wave is close behind.
 static void clear_wave(runtime_state *runtime, game_state *game) {
-    balls_fade(game, BALLS_ALL); // the harmless ones that are left
-    game->pole.overdrive = fminf(game->pole.overdrive, 0.3f);
+    game->rest = WAVE_REST;
     rules_slow_down(game, 0.25f, 0.35f);
     score_cleared(runtime, game);
     fx_play(runtime, GAME_FX_WAVE_CLEAR, game->pole.position, VEC3_UP, 1.0f, (uint32_t)game->wave);
-    enter(runtime, game, GAME_PHASE_CLEARED);
+    rules_give_heart(runtime, game);
 }
 
 static void end_run(runtime_state *runtime, game_state *game) {
@@ -111,8 +112,7 @@ static void end_run(runtime_state *runtime, game_state *game) {
 }
 
 static bool can_pause(const game_state *game) {
-    return game->phase == GAME_PHASE_READY || game->phase == GAME_PHASE_PLAYING ||
-           game->phase == GAME_PHASE_CLEARED;
+    return game->phase == GAME_PHASE_READY || game->phase == GAME_PHASE_PLAYING;
 }
 
 static void set_paused(runtime_state *runtime, game_state *game, bool paused) {
@@ -173,7 +173,7 @@ void game_key(runtime_state *runtime, game_state *game, uint32_t key, bool down)
         return;
     }
     if (key == BRIDGE_KEY_SPACE) {
-        game->fire_tap = true;
+        game->pressed = true;
     } else if (key == BRIDGE_KEY_ESCAPE) {
         set_paused(runtime, game, game->phase != GAME_PHASE_PAUSED);
     }
@@ -231,14 +231,9 @@ void game_action(runtime_state *runtime, game_state *game, uint32_t action, floa
             go_to_title(runtime, game);
         }
         break;
-    case GAME_ACTION_CONTINUE:
-        if (game->phase == GAME_PHASE_WON) {
-            game->hearts = HEARTS_MAX; // well earned
-            begin_wave(runtime, game, game->wave + 1);
-        }
-        break;
-    case GAME_ACTION_FIRE:
-        game->fire_tap = game->fire_tap || value != 0.0f;
+    case GAME_ACTION_HOLD:
+        game->button = value != 0.0f;
+        game->pressed = game->pressed || game->button;
         break;
     default:
         break;
@@ -259,7 +254,7 @@ static void drop_balls(game_state *game) {
 }
 
 static void update_ready(runtime_state *runtime, game_state *game, float dt) {
-    // Once the last phase's balls are gone, the new ones form one after the
+    // Once the title's balls are gone, the new ones form one after the
     // other.
     if (game->phase_time > BALL_FADE_TIME && fmodf(game->phase_time, 0.12f) < dt) {
         wave_prepare(runtime, game);
@@ -271,43 +266,32 @@ static void update_ready(runtime_state *runtime, game_state *game, float dt) {
 }
 
 static void update_playing(runtime_state *runtime, game_state *game, float dt) {
-    game->wave_clock += dt;
-    game->time_left -= dt;
     game->seconds_played += dt;
     rules_update(runtime, game, dt);
-    if (game->hearts > 0 && wave_is_over(game)) {
-        clear_wave(runtime, game);
-        return;
-    }
-    if (game->hearts > 0 && game->time_left <= 0.0f) {
-        rules_time_up(runtime, game);
-        game->time_left = game->hearts > 0 ? EXTRA_TIME : 0.0f;
-    }
     if (game->hearts <= 0) {
         end_run(runtime, game);
         return;
     }
-    wave_join(runtime, game);
-}
-
-// The arena is empty after winning: celebrate in it.
-static void update_fireworks(runtime_state *runtime, game_state *game, float dt) {
-    game->fireworks -= dt;
-    if (game->fireworks > 0.0f) {
+    if (game->rest > 0.0f) {
+        game->rest -= dt;
+        if (game->rest <= 0.0f) {
+            begin_wave(runtime, game, game->wave + 1);
+        }
         return;
     }
-    game->fireworks = random_between(game, 0.25f, 0.6f);
-    vec3 where = {
-        random_between(game, -0.42f, 0.42f) * game->arena.x,
-        random_between(game, 0.3f, 0.85f) * game->arena.y,
-        random_between(game, -0.42f, 0.42f) * game->arena.z,
-    };
-    uint32_t kind = (uint32_t)(random_unit(game) * 4.0f); // any but the Core
-    fx_play(runtime, GAME_FX_POP, where, VEC3_ZERO, 0.88f, kind);
+    game->wave_clock += dt;
+    game->time_left -= dt;
+    if (wave_is_over(game)) {
+        clear_wave(runtime, game);
+    } else if (game->time_left <= 0.0f) {
+        begin_wave(runtime, game, game->wave + 1); // it waits for nobody
+    } else {
+        wave_join(runtime, game, dt);
+    }
 }
 
 // `dt`: the world's time, which big moments slow down. `real_dt`: the player's,
-// which nothing slows down: the pole answers at full speed, always.
+// which nothing slows down: the pole moves at full speed, always.
 static void update_world(runtime_state *runtime, game_state *game, float dt, float real_dt) {
     game->phase_time += dt;
     balls_update(runtime, game, dt);
@@ -319,11 +303,11 @@ static void update_world(runtime_state *runtime, game_state *game, float dt, flo
     } else if (game->phase != GAME_PHASE_OVER) {
         input = pole_read_input(runtime, game);
         // Ready before the count is over? Then it starts now.
-        if (game->phase == GAME_PHASE_READY && input.tap && game->phase_time > READY_LEAST) {
+        if (game->phase == GAME_PHASE_READY && game->pressed && game->phase_time > READY_LEAST) {
             game->phase_time = fmaxf(game->phase_time, READY_TIME);
         }
     }
-    pole_update(runtime, game, input, game->phase == GAME_PHASE_OVER ? dt : real_dt);
+    pole_update(runtime, game, input, game->phase == GAME_PHASE_OVER ? dt : real_dt, dt);
 
     switch (game->phase) {
     case GAME_PHASE_TITLE:
@@ -335,21 +319,6 @@ static void update_world(runtime_state *runtime, game_state *game, float dt, flo
     case GAME_PHASE_PLAYING:
         update_playing(runtime, game, dt);
         break;
-    case GAME_PHASE_CLEARED:
-        if (game->phase_time < CLEARED_TIME) {
-            break;
-        }
-        if (game->wave == CAMPAIGN_WAVES) {
-            enter(runtime, game, GAME_PHASE_WON);
-            score_send_result(runtime, game);
-        } else {
-            rules_give_heart(runtime, game);
-            begin_wave(runtime, game, game->wave + 1);
-        }
-        break;
-    case GAME_PHASE_WON:
-        update_fireworks(runtime, game, dt);
-        break;
     default:
         break;
     }
@@ -360,8 +329,8 @@ static void publish_stage(runtime_state *runtime, game_state *game, float dt) {
     float danger = 0.0f;
     if (phase == GAME_PHASE_PLAYING) {
         danger = game->hearts == 1 ? 0.6f : 0.0f;
-        if (game->time_left < 10.0f) {
-            danger = fmaxf(danger, 1.0f - 0.06f * game->time_left);
+        if (game->rest <= 0.0f && game->time_left < 10.0f) {
+            danger = fmaxf(danger, 0.6f - 0.06f * game->time_left);
         }
     }
     game->danger = approachf(game->danger, danger, 2.0f * dt);
@@ -382,8 +351,7 @@ void game_update(runtime_state *runtime, game_state *game, float dt) {
         update_world(runtime, game, world_dt, dt);
         publish_stage(runtime, game, dt);
     }
-    // The press that chose "go on" in the menu doesn't move the carriage.
-    game->fire_tap = false;
+    game->pressed = false;
     camera_update(game, dt); // even while paused: you may look around
     score_update_hud(runtime, game, dt);
     fx_update(runtime, game, dt);

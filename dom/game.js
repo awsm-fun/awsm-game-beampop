@@ -17,7 +17,7 @@ import { installInput } from './ui/input.js';
 import { Menus } from './ui/menus.js';
 import { Moments } from './ui/moments.js';
 import { BestScore, Options } from './ui/options.js';
-import { ACTION, EVENT, PHASE, PHASE_NAMES } from './ui/protocol.js';
+import { ACTION, EVENT, FX, PHASE, PHASE_NAMES } from './ui/protocol.js';
 import { byeScreen, creditsScreen, optionsScreen, pauseScreen, resultsScreen, titleScreen } from './ui/screens.js';
 
 export const GAME_NAME = 'Beampop';
@@ -42,9 +42,9 @@ export const KEY_CODES = {
 };
 
 // How long the end of a run is left to be seen before the results cover it.
-const RESULTS_DELAY_MS = { [PHASE.OVER]: 1100, [PHASE.WON]: 1500 };
+const RESULTS_DELAY_MS = 1100;
 
-const IN_PLAY = [PHASE.READY, PHASE.PLAYING, PHASE.CLEARED];
+const IN_PLAY = [PHASE.READY, PHASE.PLAYING];
 
 // `host` is what the runtime offers:
 //   baseUrl, log(line)                  the site's root; where to note things
@@ -69,7 +69,7 @@ export function createGame(host) {
   let run = { wave: 1, score: 0, best: 0 }; // the run going on: where it began, its score
   let result = null;
   let resultsTimer = 0;
-  let lastHud = { score: 0, combo: 1, wave: 1, waves: 5, hearts: 3, time: 0, overdrive: 0, boss: -1 };
+  let lastHud = { score: 0, combo: 1, wave: 1, pace: 0, hearts: 3, time: 0, overdrive: 0, boss: -1 };
 
   const action = (id, value = 0) => host.bridge()?.sendAction(id, value) ?? false;
 
@@ -103,12 +103,12 @@ export function createGame(host) {
     root: host.layer,
     menus,
     keyCodes: KEY_CODES,
-    fireKey: KEY.SPACE,
+    holdKey: KEY.SPACE,
     send: {
       key: (key, down) => host.bridge()?.sendKey(key, down) ?? false,
       look: (dx, dy, zoom) => host.bridge()?.sendLook(dx, dy, zoom),
       stick: (x, y) => host.bridge()?.sendStick(x, y),
-      flip: () => action(ACTION.FIRE, 1),
+      hold: (on) => action(ACTION.HOLD, on ? 1 : 0),
     },
     playing,
     dialogOpen: host.dialogOpen,
@@ -152,7 +152,6 @@ export function createGame(host) {
   const results = resultsScreen({
     menus,
     onAgain: () => start(run.wave),
-    onContinue: () => action(ACTION.CONTINUE),
     onTitle: quit,
   });
   const bye = byeScreen({ menus });
@@ -161,10 +160,7 @@ export function createGame(host) {
 
   // ── What the player asks for ──
 
-  let starting = false; // a new run was asked for, also from the pause menu
-
   function start(wave) {
-    starting = true;
     keepBest();
     run = { wave, score: 0, best: best.value };
     result = null;
@@ -231,8 +227,7 @@ export function createGame(host) {
 
   // ── What the game tells the page ──
 
-  function setPhase(next, wave) {
-    const before = phase;
+  function setPhase(next) {
     phase = next;
     if (shown) document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
     const inRun = phase !== PHASE.TITLE;
@@ -241,7 +236,7 @@ export function createGame(host) {
     clearTimeout(resultsTimer);
 
     if (phase !== PHASE.PAUSED) menus.close('pause');
-    if (phase !== PHASE.OVER && phase !== PHASE.WON) menus.close('results');
+    if (phase !== PHASE.OVER) menus.close('results');
 
     switch (phase) {
       case PHASE.TITLE:
@@ -254,23 +249,20 @@ export function createGame(host) {
       case PHASE.READY:
         menus.closeAll();
         result = null;
-        if (before !== PHASE.PAUSED || starting) moments.waveStart(wave);
-        starting = false;
         break;
       case PHASE.PLAYING:
-      case PHASE.CLEARED:
         menus.closeAll();
         break;
       case PHASE.PAUSED:
         menus.open('pause');
         break;
-      default: // over or won
-        resultsTimer = setTimeout(showResults, RESULTS_DELAY_MS[phase]);
+      default: // over
+        resultsTimer = setTimeout(showResults, RESULTS_DELAY_MS);
     }
   }
 
   function showResults() {
-    if (phase !== PHASE.OVER && phase !== PHASE.WON) return;
+    if (phase !== PHASE.OVER) return;
     // The phase can arrive a moment before the numbers.
     if (result === null) {
       resultsTimer = setTimeout(showResults, 100);
@@ -293,7 +285,7 @@ export function createGame(host) {
           score: v(0),
           combo: Math.round(v(1)),
           wave: Math.round(v(2)),
-          waves: Math.round(v(3)),
+          pace: v(3),
           hearts: Math.round(v(4)),
           time: v(5),
           overdrive: v(6),
@@ -303,7 +295,7 @@ export function createGame(host) {
         if (phase !== PHASE.TITLE) run.score = lastHud.score;
         break;
       case EVENT.PHASE:
-        setPhase(Math.round(v(0)), Math.round(v(1)));
+        setPhase(Math.round(v(0)));
         break;
       case EVENT.POP:
         moments.pop({
@@ -321,7 +313,6 @@ export function createGame(host) {
         break;
       case EVENT.HURT:
         moments.hurt();
-        if (Math.round(v(1)) === 1) moments.timeUp();
         if (document.body.dataset.input === 'touch' && !options.get('calm')) navigator.vibrate?.(40);
         break;
       case EVENT.HEAL:
@@ -338,11 +329,14 @@ export function createGame(host) {
           pops: Math.round(v(3)),
           hits: v(5),
           seconds: v(6),
-          won: v(7) > 0.5,
         };
         break;
       case EVENT.JOINED:
         moments.joined(Math.round(v(0)));
+        break;
+      case EVENT.FX:
+        // The waves follow each other without a pause: this is how the page knows.
+        if (v(0) === FX.WAVE_START) moments.waveStart(Math.round(v(3)));
         break;
       default: // an event this page has no words for yet
     }
@@ -370,7 +364,7 @@ export function createGame(host) {
     },
     // The game is being replaced: the next one starts on its title.
     detached() {
-      setPhase(PHASE.TITLE, 1);
+      setPhase(PHASE.TITLE);
     },
     // The scene is on screen.
     ready() {

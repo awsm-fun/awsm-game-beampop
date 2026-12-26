@@ -24,8 +24,8 @@ static const size_def SIZES[BALL_SIZE_COUNT] = {
 };
 
 static constexpr float CORE_SPEED_UP = 0.25f; // per hit
-static constexpr float HEART_SPEED = 1.1f;
-static constexpr float HEART_HEIGHT = 2.6f; // it floats around here
+static constexpr float FLOAT_SPEED = 1.1f;
+static constexpr float FLOAT_HEIGHT = 2.6f; // bubbles float around here
 static constexpr float SPLIT_RISE = 0.9f;   // how far new halves pop up
 
 // ── Counting ───────────────────────────────────────────────────────────────
@@ -36,6 +36,10 @@ bool ball_solid(const game_ball *ball) {
 
 bool ball_kind_hurts(ball_kind kind) {
     return kind == BALL_CHROME || kind == BALL_NOVA || kind == BALL_CORE;
+}
+
+bool ball_kind_floats(ball_kind kind) {
+    return kind == BALL_HEART || kind == BALL_RUSH || kind == BALL_DRAG;
 }
 
 int ball_slots(ball_kind kind, ball_size size, int hits) {
@@ -97,7 +101,7 @@ static int ball_create(game_state *game, ball_kind kind, ball_size size, vec3 po
         return slot;
     }
     const size_def *def = &SIZES[size];
-    float speed = kind == BALL_HEART ? HEART_SPEED : def->speed;
+    float speed = ball_kind_floats(kind) ? FLOAT_SPEED : def->speed;
     game->balls[slot] = (game_ball){
         .active = true,
         .fresh = true,
@@ -143,14 +147,14 @@ int ball_spawn(runtime_state *runtime, game_state *game, ball_kind kind, ball_si
             best = spot;
         }
     }
-    best.y = kind == BALL_HEART ? HEART_HEIGHT : mixf(def->radius, def->height, 0.8f);
+    best.y = ball_kind_floats(kind) ? FLOAT_HEIGHT : mixf(def->radius, def->height, 0.8f);
 
     float angle = random_between(game, -PI, PI);
     int slot = ball_create(game, kind, size, best, (vec3){cosf(angle), 0.0f, sinf(angle)});
     if (slot >= 0) {
         game_ball *ball = &game->balls[slot];
-        ball->leaves = kind == BALL_HEART;
-        ball->life = HEART_TIME;
+        ball->leaves = ball_kind_floats(kind);
+        ball->life = HELPER_TIME;
         // The pole may have come close while the ball was forming.
         ball->grace = BALL_FORM_TIME + BALL_SPLIT_GRACE;
         fx_play(runtime, GAME_FX_SPAWN, best, VEC3_ZERO, def->radius, (uint32_t)kind);
@@ -307,8 +311,8 @@ static void move_ball(runtime_state *runtime, const game_state *game, game_ball 
     if (bounce_between(&ball->position.z, &ball->velocity.z, game->arena.z * 0.5f - ball->radius)) {
         play_bounce(runtime, ball, (vec3){0.0f, 0.0f, copysignf(1.0f, ball->velocity.z)});
     }
-    if (ball->kind == BALL_HEART) {
-        ball->position.y = HEART_HEIGHT + 0.5f * sinf(ball->age * 1.3f);
+    if (ball_kind_floats(ball->kind)) {
+        ball->position.y = FLOAT_HEIGHT + 0.5f * sinf(ball->age * 1.3f);
     } else {
         move_vertically(runtime, game, ball, dt);
     }
@@ -383,7 +387,7 @@ static void collide(runtime_state *runtime, game_ball *a, game_ball *b) {
 
 // Soap bubbles drift through everything.
 static bool collides(const game_ball *ball) {
-    return ball_solid(ball) && !ball->hovering && ball->kind != BALL_HEART;
+    return ball_solid(ball) && !ball->hovering && !ball_kind_floats(ball->kind);
 }
 
 // ── The step ───────────────────────────────────────────────────────────────

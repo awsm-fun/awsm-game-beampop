@@ -12,6 +12,9 @@ bool ball_solid(const game_ball *ball);
 // Whether a ball of this kind hurts at all.
 bool ball_kind_hurts(ball_kind kind);
 
+// The soap bubbles: they drift through everything, and leave after a while.
+bool ball_kind_floats(ball_kind kind);
+
 // The most balls that can ever be in the arena at once because of this one,
 // however it is popped.
 int ball_slots(ball_kind kind, ball_size size, int hits);

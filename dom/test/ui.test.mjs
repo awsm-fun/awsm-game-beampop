@@ -172,5 +172,7 @@ test('fingers apart come closer, fingers together go away', () => {
 
 test('every wave has a name', () => {
   assert.equal(waveName(5), 'The Core');
+  assert.equal(waveName(10), 'The Core');
+  assert.notEqual(waveName(9), 'The Core');
   for (let wave = 0; wave < 40; wave += 1) assert.equal(typeof waveName(wave), 'string');
 });

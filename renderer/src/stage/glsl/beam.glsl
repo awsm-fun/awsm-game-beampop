@@ -26,7 +26,7 @@ float near = 9.0;
 int count = int(bp_half().w);
 for (int i = 0; i < count; i++) {
     vec4 look = bp_world[BP_LOOKS + i];
-    if (look.x > 1.5 && look.x < 3.5) { continue; }
+    if (bp_is_bubble(look.x) || (look.x > 1.5 && look.x < 2.5)) { continue; }
     vec4 b = bp_world[BP_BALLS + i];
     vec3 off = vec3(foot.x - b.x, (y_mid - b.y) * 0.8, foot.z - b.z);
     near = min(near, length(off) - b.w + (1.0 - look.z) * 3.0);
@@ -52,7 +52,9 @@ float up = step(0.5, beam.y) * (1.0 - step(1.5, beam.y));
 float down = step(2.5, beam.y);
 float behind = up > 0.5 ? low - y_mid : y_mid - high;
 if (up + down > 0.5 && behind > 0.0) {
-    float trail = exp(-behind * 1.5) * smoothstep(0.1, 0.3, y_mid) * (1.0 - smoothstep(top - 0.35, top - 0.1, y_mid));
+    // It grows again after every turn (the ends: docs/design.md).
+    float gone = up > 0.5 ? low - 0.5 : 4.7 - low;
+    float trail = exp(-behind * 1.5) * smoothstep(0.0, 1.0, gone) * smoothstep(0.1, 0.3, y_mid) * (1.0 - smoothstep(top - 0.35, top - 0.1, y_mid));
     float streak = 1.0 - smoothstep(0.10, 0.50, miss);
     col += vec3(0.10, 0.75, 1.0) * trail * streak * (0.7 + 0.5 * exp(-miss * miss * 60.0));
 }

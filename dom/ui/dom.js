@@ -41,8 +41,6 @@ const ICONS = {
   back: `<path d="M14.5 5 7.5 12l7 7" ${LINE}/>`,
   home: `<path d="M4 11.4 12 4.6l8 6.8M6.6 10v9h10.8v-9" ${LINE}/>`,
   pause: `<path d="M8.4 5v14M15.6 5v14" ${LINE}/>`,
-  // The infinity sign of the endless waves.
-  endless: `<path d="M12 12c-2-3-3.6-4.4-5.8-4.4a4.4 4.4 0 0 0 0 8.8C8.4 16.4 10 15 12 12s3.6-4.4 5.8-4.4a4.4 4.4 0 0 1 0 8.8C15.6 16.4 14 15 12 12z" fill="none" stroke="currentColor" stroke-width="1.5"/>`,
 };
 
 export function icon(name, className = '') {

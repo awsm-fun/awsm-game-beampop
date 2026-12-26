@@ -9,9 +9,9 @@
 
 static_assert(WAVE_ENTRIES_MAX <= 32, "game_wave.joined has one bit per entry");
 
-// ── The five waves of docs/design.md ───────────────────────────────────────
+// ── The first waves, as in docs/design.md ──────────────────────────────────
 
-static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
+static const game_wave OPENING[OPENING_WAVES] = {
     {.time = 60.0f, .count = 1, .entries = {{.kind = BALL_CHROME, .size = BALL_L}}},
     {.time = 75.0f,
      .count = 5,
@@ -21,16 +21,17 @@ static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
                  {.at = 4.0f, .kind = BALL_VOLT, .size = BALL_M},
                  {.at = 8.0f, .kind = BALL_HEART, .size = BALL_M}}},
     {.time = 90.0f,
-     .count = 7,
+     .count = 8,
      .entries = {{.kind = BALL_CHROME, .size = BALL_L},
                  {.kind = BALL_CHROME, .size = BALL_L},
                  {.kind = BALL_CHROME, .size = BALL_M},
                  {.kind = BALL_CHROME, .size = BALL_M},
                  {.kind = BALL_NOVA, .size = BALL_M},
                  {.at = 5.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M},
+                 {.at = 14.0f, .kind = BALL_RUSH, .size = BALL_M}}},
     {.time = 105.0f,
-     .count = 8,
+     .count = 10,
      .entries = {{.kind = BALL_CHROME, .size = BALL_XL},
                  {.kind = BALL_CHROME, .size = BALL_L},
                  {.kind = BALL_CHROME, .size = BALL_M},
@@ -38,14 +39,18 @@ static const game_wave CAMPAIGN[CAMPAIGN_WAVES] = {
                  {.kind = BALL_NOVA, .size = BALL_M},
                  {.at = 5.0f, .kind = BALL_VOLT, .size = BALL_M},
                  {.at = 25.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 9.0f, .kind = BALL_HEART, .size = BALL_M},
+                 {.at = 12.0f, .kind = BALL_DRAG, .size = BALL_M},
+                 {.at = 30.0f, .kind = BALL_RUSH, .size = BALL_M}}},
     {.time = 135.0f,
-     .count = 5,
+     .count = 7,
      .entries = {{.kind = BALL_CORE, .size = BALL_BOSS},
                  {.at = 8.0f, .kind = BALL_NOVA, .size = BALL_M, .every = 20.0f},
                  {.at = 10.0f, .kind = BALL_VOLT, .size = BALL_M},
                  {.at = 40.0f, .kind = BALL_VOLT, .size = BALL_M},
-                 {.at = 14.0f, .kind = BALL_HEART, .size = BALL_M}}},
+                 {.at = 14.0f, .kind = BALL_HEART, .size = BALL_M},
+                 {.at = 20.0f, .kind = BALL_DRAG, .size = BALL_M},
+                 {.at = 32.0f, .kind = BALL_RUSH, .size = BALL_M}}},
 };
 
 // ── Without end ────────────────────────────────────────────────────────────
@@ -59,9 +64,9 @@ static void add(game_wave *plan, wave_entry entry) {
 
 // The budget counts in small balls: what a ball can split into is what it
 // costs.
-static void endless_plan(game_wave *plan, int number) {
-    game_state dice = {.random = 0x9E3779B9u * (uint32_t)number ^ 0x5EEDu};
-    int beyond = number - CAMPAIGN_WAVES;
+static void endless_plan(game_wave *plan, int number, uint32_t seed) {
+    game_state dice = {.random = (0x9E3779B9u * (uint32_t)number) ^ seed ^ 0x5EEDu};
+    int beyond = number - OPENING_WAVES;
     int budget = 14 + 2 * beyond;
     if (budget > 60) {
         budget = 60;
@@ -78,10 +83,14 @@ static void endless_plan(game_wave *plan, int number) {
     add(plan, (wave_entry){.at = 25.0f, .kind = BALL_VOLT, .size = BALL_M});
     add(plan, (wave_entry){.at = 50.0f, .kind = BALL_VOLT, .size = BALL_M});
     add(plan, (wave_entry){.at = 14.0f, .kind = BALL_HEART, .size = BALL_M});
+    for (float at = 10.0f; at < 60.0f; at += 20.0f) {
+        ball_kind kind = random_unit(&dice) < 0.5f ? BALL_RUSH : BALL_DRAG;
+        add(plan, (wave_entry){.at = at, .kind = kind, .size = BALL_M});
+    }
 
     int spent = 0;
-    if (number % CAMPAIGN_WAVES == 0) { // the boss is back
-        add(plan, (wave_entry){.kind = BALL_CORE, .size = BALL_BOSS, .required = true});
+    if (number % CORE_EVERY == 0) { // the boss is back
+        add(plan, (wave_entry){.kind = BALL_CORE, .size = BALL_BOSS});
         spent += ball_slots(BALL_CORE, BALL_BOSS, 0);
     }
     float at = 0.0f;
@@ -101,20 +110,26 @@ static void endless_plan(game_wave *plan, int number) {
             at += gap;
         }
         spent += cost;
-        add(plan, (wave_entry){.at = at, .kind = kind, .size = size, .required = true});
+        add(plan, (wave_entry){.at = at, .kind = kind, .size = size});
     }
 }
 
-void wave_plan(game_wave *plan, int number) {
-    if (number <= CAMPAIGN_WAVES) {
-        *plan = CAMPAIGN[number - 1];
+void wave_plan(game_wave *plan, int number, uint32_t seed) {
+    if (number <= OPENING_WAVES) {
+        *plan = OPENING[number - 1];
     } else {
         *plan = (game_wave){0};
-        endless_plan(plan, number);
+        endless_plan(plan, number, seed);
+    }
+    for (int i = 0; i < plan->count; ++i) {
+        wave_entry *entry = &plan->entries[i];
+        entry->required = ball_kind_hurts(entry->kind) && entry->every <= 0.0f;
     }
 }
 
 // ── While it runs ──────────────────────────────────────────────────────────
+
+static constexpr float JOIN_GAP = 0.12f; // between two balls that join
 
 static bool has_joined(const game_wave *plan, int entry) {
     return ((plan->joined >> entry) & 1u) != 0;
@@ -155,8 +170,13 @@ void wave_prepare(runtime_state *runtime, game_state *game) {
     }
 }
 
-void wave_join(runtime_state *runtime, game_state *game) {
+void wave_join(runtime_state *runtime, game_state *game, float dt) {
     game_wave *plan = &game->plan;
+    // One after the other, so that each can be seen to come.
+    game->join_quiet -= dt;
+    if (game->join_quiet > 0.0f) {
+        return;
+    }
     // Whoever is quick doesn't have to wait for the next one.
     bool nothing_to_do = balls_hazards(game) == 0;
     for (int i = 0; i < plan->count; ++i) {
@@ -165,14 +185,18 @@ void wave_join(runtime_state *runtime, game_state *game) {
         if (has_joined(plan, i) || (entry->at > game->wave_clock && !early)) {
             continue;
         }
+        // Whatever isn't part of the wave's work stays out while there is one
+        // of its kind already, perhaps from the wave before.
+        bool wanted = entry->required || balls_of_kind(game, entry->kind) == 0;
+        bool joined = wanted && join(runtime, game, entry) != nullptr;
         if (entry->every > 0.0f) {
-            if (balls_of_kind(game, entry->kind) == 0) {
-                (void)join(runtime, game, entry);
-            }
             entry->at += entry->every;
-        } else if (join(runtime, game, entry) != nullptr) {
+        } else if (joined || !wanted) {
             plan->joined |= 1u << i;
-            nothing_to_do = nothing_to_do && !entry->required;
+        }
+        if (joined) {
+            game->join_quiet = JOIN_GAP;
+            return;
         }
     }
 }

@@ -1,8 +1,8 @@
-// pole.c — moving the pole and sending its carriage up and down.
+// pole.c — moving the pole, and its carriage that goes up and down.
 //
-// The carriage pops balls. The pole, below it and above it, gets hurt. A press
-// sends the carriage to the other end at once, always, also when it is on its
-// way: then it turns around.
+// The carriage pops balls. The pole, below it and above it, gets hurt. The
+// carriage travels from end to end and back all by itself. The player can only
+// hold it where it is; let go, it travels on the way it was going.
 
 #include "game/pole.h"
 #include "game/fx.h"
@@ -16,9 +16,11 @@ static constexpr float STICK_DEAD_ZONE = 0.12f;
 
 void pole_reset(game_pole *pole) {
     pole->velocity = VEC3_ZERO;
-    pole->state = POLE_LOW;
+    pole->state = POLE_RISING;
     pole->carriage = CARRIAGE_LOW;
     pole->overdrive = 0.0f;
+    pole->pace = 1.0f;
+    pole->pace_left = 0.0f;
     pole->hurt = 0.0f;
 }
 
@@ -51,7 +53,7 @@ pole_input pole_read_input(const runtime_state *runtime, const game_state *game)
     float s = sinf(game->camera.look_yaw);
     return (pole_input){
         .move = {x * c - y * s, 0.0f, -x * s - y * c},
-        .tap = game->fire_tap,
+        .hold = game->button || runtime_key_held(runtime, BRIDGE_KEY_SPACE),
     };
 }
 
@@ -82,40 +84,61 @@ static void move_pole(game_state *game, vec3 move, float dt) {
 
 // ── The carriage ───────────────────────────────────────────────────────────
 
-static void send_carriage(runtime_state *runtime, game_state *game) {
+static bool goes_up(const game_pole *pole) {
+    return pole->state == POLE_RISING || pole->state == POLE_HELD_RISING;
+}
+
+static bool is_held(const game_pole *pole) {
+    return pole->state == POLE_HELD_RISING || pole->state == POLE_HELD_FALLING;
+}
+
+static void hold_carriage(runtime_state *runtime, game_state *game, bool hold) {
     game_pole *pole = &game->pole;
-    bool up = pole->state == POLE_LOW || pole->state == POLE_FALLING;
-    pole->state = up ? POLE_RISING : POLE_FALLING;
-    game->moves += game->phase == GAME_PHASE_PLAYING;
+    if (hold == is_held(pole)) {
+        return;
+    }
+    bool up = goes_up(pole);
+    if (hold) {
+        pole->state = up ? POLE_HELD_RISING : POLE_HELD_FALLING;
+        game->holds += game->phase == GAME_PHASE_PLAYING;
+    } else {
+        pole->state = up ? POLE_RISING : POLE_FALLING;
+    }
     vec3 middle = pole->position;
     middle.y = pole->carriage + CARRIAGE_HEIGHT * 0.5f;
     vec3 way = {0.0f, up ? 1.0f : -1.0f, 0.0f};
-    fx_play(runtime, GAME_FX_FIRE, middle, way, 1.0f, 0);
+    fx_play(runtime, GAME_FX_HOLD, middle, way, 1.0f, hold ? 1 : 0);
 }
 
-// It hits the cap or the foot.
-static void arrive(runtime_state *runtime, game_state *game, bool top) {
+// It reached the cap or the foot, and goes back at once. What was left of the
+// step is part of the way back, so its rhythm never drifts.
+static void turn_around(runtime_state *runtime, game_state *game, bool top) {
     game_pole *pole = &game->pole;
-    pole->state = top ? POLE_HIGH : POLE_LOW;
-    pole->carriage = top ? CARRIAGE_HIGH : CARRIAGE_LOW;
+    float end = top ? CARRIAGE_HIGH : CARRIAGE_LOW;
+    pole->carriage = 2.0f * end - pole->carriage;
+    pole->state = top ? POLE_FALLING : POLE_RISING;
     vec3 stop = pole->position;
     stop.y = top ? CARRIAGE_HIGH + CARRIAGE_HEIGHT : CARRIAGE_LOW;
-    fx_play(runtime, GAME_FX_STOP, stop, (vec3){0.0f, top ? -1.0f : 1.0f, 0.0f}, 1.0f, 0);
+    fx_play(runtime, GAME_FX_TURN, stop, (vec3){0.0f, top ? -1.0f : 1.0f, 0.0f}, 1.0f, 0);
 }
 
 static void move_carriage(runtime_state *runtime, game_state *game, float dt) {
     game_pole *pole = &game->pole;
-    if (pole->state == POLE_RISING) {
-        pole->carriage += CARRIAGE_SPEED * dt;
-        if (pole->carriage >= CARRIAGE_HIGH) {
-            arrive(runtime, game, true);
-        }
-    } else if (pole->state == POLE_FALLING) {
-        pole->carriage -= CARRIAGE_SPEED * dt;
-        if (pole->carriage <= CARRIAGE_LOW) {
-            arrive(runtime, game, false);
-        }
+    if (is_held(pole)) {
+        return;
     }
+    float way = CARRIAGE_SPEED * pole->pace * dt;
+    pole->carriage += goes_up(pole) ? way : -way;
+    if (pole->carriage >= CARRIAGE_HIGH && goes_up(pole)) {
+        turn_around(runtime, game, true);
+    } else if (pole->carriage <= CARRIAGE_LOW && !goes_up(pole)) {
+        turn_around(runtime, game, false);
+    }
+}
+
+void pole_set_pace(game_pole *pole, float pace) {
+    pole->pace = pace;
+    pole->pace_left = PACE_TIME;
 }
 
 void pole_start_overdrive(runtime_state *runtime, game_state *game) {
@@ -124,7 +147,8 @@ void pole_start_overdrive(runtime_state *runtime, game_state *game) {
     fx_play(runtime, GAME_FX_OVERDRIVE, pole->position, VEC3_UP, 1.0f, 0);
 }
 
-void pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt) {
+void pole_update(runtime_state *runtime, game_state *game, pole_input input, float dt,
+                 float world_dt) {
     game_pole *pole = &game->pole;
     pole->hurt = fmaxf(0.0f, pole->hurt - dt);
     if (pole->overdrive > 0.0f) {
@@ -134,11 +158,16 @@ void pole_update(runtime_state *runtime, game_state *game, pole_input input, flo
             pole->hurt = fmaxf(pole->hurt, OVERDRIVE_GRACE);
         }
     }
-    move_pole(game, input.move, dt);
-    if (input.tap) {
-        send_carriage(runtime, game);
+    if (pole->pace_left > 0.0f) {
+        pole->pace_left -= world_dt;
+        if (pole->pace_left <= 0.0f) {
+            pole->pace_left = 0.0f;
+            pole->pace = 1.0f;
+        }
     }
-    move_carriage(runtime, game, dt);
+    move_pole(game, input.move, dt);
+    hold_carriage(runtime, game, input.hold);
+    move_carriage(runtime, game, world_dt);
 }
 
 // ── Touching ───────────────────────────────────────────────────────────────

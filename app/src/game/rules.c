@@ -155,6 +155,12 @@ static void pop(runtime_state *runtime, game_state *game, int slot) {
     case BALL_HEART:
         heal(runtime, game);
         break;
+    case BALL_RUSH:
+        pole_set_pace(&game->pole, RUSH_PACE);
+        break;
+    case BALL_DRAG:
+        pole_set_pace(&game->pole, DRAG_PACE);
+        break;
     default:
         break;
     }
@@ -162,15 +168,14 @@ static void pop(runtime_state *runtime, game_state *game, int slot) {
 
 // ── Being hurt ─────────────────────────────────────────────────────────────
 
-// `why`: 0 a ball, 1 the time.
-static void lose_heart(runtime_state *runtime, game_state *game, float why) {
+static void lose_heart(runtime_state *runtime, game_state *game) {
     game->hearts -= 1;
     game->hits_taken += 1;
     game->untouched = false;
     score_lose_combo(runtime, game);
     game->pole.hurt = HURT_TIME;
-    const float values[] = {(float)game->hearts, why};
-    runtime_send_event_values(runtime, GAME_EVENT_HURT, game->pole.position, values, 2);
+    float left = (float)game->hearts;
+    runtime_send_event_values(runtime, GAME_EVENT_HURT, game->pole.position, &left, 1);
     camera_shake(&game->camera, 1.0f);
     rules_slow_down(game, 0.15f, 0.09f);
 }
@@ -188,13 +193,7 @@ static void hurt(runtime_state *runtime, game_state *game, const game_ball *by) 
             ball_send_away(ball, pole);
         }
     }
-    lose_heart(runtime, game, 0.0f);
-}
-
-void rules_time_up(runtime_state *runtime, game_state *game) {
-    vec3 middle = {game->pole.position.x, game->arena.y * 0.5f, game->pole.position.z};
-    fx_play(runtime, GAME_FX_HURT, middle, VEC3_UP, 1.0f, (uint32_t)BALL_CHROME);
-    lose_heart(runtime, game, 1.0f);
+    lose_heart(runtime, game);
 }
 
 // The title: balls just bounce off the pole.

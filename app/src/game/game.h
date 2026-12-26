@@ -8,7 +8,7 @@
 //   game.c      the hooks the runtime calls, and the phases of a run
 //   rules.c     what happens when carriage, pole, balls and blasts meet
 //   balls.c     how balls form, bounce, collide and split
-//   pole.c      moving the pole, firing the carriage
+//   pole.c      moving the pole, the carriage's way up and down, holding it
 //   waves.c     which balls join when
 //   score.c     points, combo, and the numbers on the page
 //   camera.c    where we look from
@@ -73,8 +73,8 @@ enum {
     GAME_FX_BOUNCE = 1,
     GAME_FX_POP = 2,
     GAME_FX_BLAST = 3,
-    GAME_FX_FIRE = 4,
-    GAME_FX_STOP = 5,
+    GAME_FX_HOLD = 4,
+    GAME_FX_TURN = 5,
     GAME_FX_HURT = 6,
     GAME_FX_WAVE_START = 7,
     GAME_FX_WAVE_CLEAR = 8,
@@ -90,22 +90,19 @@ enum {
     GAME_ACTION_START = 1,
     GAME_ACTION_PAUSE = 2,
     GAME_ACTION_QUIT = 3,
-    GAME_ACTION_CONTINUE = 4,
-    GAME_ACTION_FIRE = 5,
-    GAME_ACTION_ASPECT = 6,
-    GAME_ACTION_SHAKE = 7,
-    GAME_ACTION_SENSITIVITY = 8,
-    GAME_ACTION_INVERT = 9,
+    GAME_ACTION_HOLD = 4,
+    GAME_ACTION_ASPECT = 5,
+    GAME_ACTION_SHAKE = 6,
+    GAME_ACTION_SENSITIVITY = 7,
+    GAME_ACTION_INVERT = 8,
 };
 
 typedef enum game_phase {
     GAME_PHASE_TITLE = 0,
     GAME_PHASE_READY = 1,
     GAME_PHASE_PLAYING = 2,
-    GAME_PHASE_CLEARED = 3,
-    GAME_PHASE_OVER = 4,
-    GAME_PHASE_WON = 5,
-    GAME_PHASE_PAUSED = 6,
+    GAME_PHASE_OVER = 3,
+    GAME_PHASE_PAUSED = 4,
 } game_phase;
 
 typedef enum ball_kind {
@@ -114,6 +111,8 @@ typedef enum ball_kind {
     BALL_VOLT = 2,
     BALL_HEART = 3,
     BALL_CORE = 4,
+    BALL_RUSH = 5, // the carriage goes faster for a while
+    BALL_DRAG = 6, // and slower
     BALL_KIND_COUNT,
 } ball_kind;
 
@@ -127,9 +126,9 @@ typedef enum ball_size {
 } ball_size;
 
 typedef enum pole_state {
-    POLE_LOW = 0, // the carriage rests at the foot
+    POLE_HELD_RISING = 0, // held; let go, it rises
     POLE_RISING = 1,
-    POLE_HIGH = 2, // it rests at the top
+    POLE_HELD_FALLING = 2, // held; let go, it falls
     POLE_FALLING = 3,
 } pole_state;
 
@@ -139,12 +138,12 @@ static constexpr float GRAVITY = 10.0f;
 
 static constexpr int HEARTS_MAX = 3;
 static constexpr int COMBO_MAX = 9;
-static constexpr int CAMPAIGN_WAVES = 5;
+static constexpr int OPENING_WAVES = 5; // written by hand; after them, made up
+static constexpr int CORE_EVERY = 5;    // the boss comes in every fifth wave
 
 static constexpr float READY_TIME = 1.8f;
 static constexpr float READY_LEAST = 0.7f; // from then on, a press starts the wave
-static constexpr float CLEARED_TIME = 2.6f;
-static constexpr float EXTRA_TIME = 30.0f; // after the time ran out
+static constexpr float WAVE_REST = 1.6f;   // a breath between two waves; play goes on
 
 static constexpr float BALL_FORM_TIME = 0.6f;
 static constexpr float BALL_FADE_TIME = 0.4f;
@@ -154,7 +153,7 @@ static constexpr float SPAWN_CLEARANCE = 3.5f;   // from the pole to a new ball'
 static constexpr float BLAST_RADIUS = 3.6f;
 static constexpr float BLAST_FUSE = 0.12f; // from being caught in a blast to going off
 static constexpr float OVERDRIVE_TIME = 5.0f;
-static constexpr float HEART_TIME = 14.0f; // then it leaves
+static constexpr float HELPER_TIME = 14.0f; // then a Heart, Rush or Drag leaves
 static constexpr int HEART_BONUS = 2500;
 static constexpr int CORE_HITS = 6;
 static constexpr float CORE_ARMOUR_TIME = 0.8f; // between two hits
@@ -170,7 +169,10 @@ static constexpr float POLE_ACCEL_TIME = 0.045f; // hardly there: a key is a mov
 static constexpr float CARRIAGE_HEIGHT = 1.25f;
 static constexpr float CARRIAGE_LOW = 0.5f; // its lower edge, at the foot
 static constexpr float CARRIAGE_HIGH = 4.7f;
-static constexpr float CARRIAGE_SPEED = 19.0f;
+static constexpr float CARRIAGE_SPEED = 5.0f; // up and down without end
+static constexpr float RUSH_PACE = 2.0f;      // times as fast
+static constexpr float DRAG_PACE = 0.5f;
+static constexpr float PACE_TIME = 8.0f;       // how long Rush and Drag last
 static constexpr float OVERDRIVE_GRACE = 0.6f; // nothing hurts right after it
 static constexpr float HURT_TIME = 2.2f;       // nothing can hurt you again for so long
 static constexpr float PUSH_RADIUS = 4.0f;     // being hurt drives balls this near away
@@ -211,6 +213,8 @@ typedef struct game_pole {
     pole_state state;
     float carriage;  // height of its lower edge
     float overdrive; // seconds left
+    float pace;      // CARRIAGE_SPEED times this
+    float pace_left; // seconds until it is 1 again
     float hurt;      // seconds left in which nothing hurts
 } game_pole;
 
@@ -240,7 +244,7 @@ typedef struct wave_entry {
     ball_kind kind;
     ball_size size;
     float every;   // > 0: joins again and again, but only one at a time
-    bool required; // the wave isn't over before it came
+    bool required; // the wave isn't over before it came (wave_plan sets it)
 } wave_entry;
 
 enum { WAVE_ENTRIES_MAX = 32 };
@@ -263,10 +267,12 @@ typedef struct game_state {
     vec3 arena; // width, height, depth
 
     int wave;
-    bool endless;
+    uint32_t seed; // of this run: no two have the same waves
     game_wave plan;
-    float wave_clock; // seconds since the wave began
-    float time_left;
+    float wave_clock;    // seconds since the wave began
+    float time_left;     // until the next wave comes, whether this one is done or not
+    float rest;          // > 0: this one is done, and the next comes in so many seconds
+    float join_quiet;    // seconds until another ball may join
     bool untouched;      // not hurt in this wave
     float motion_age;    // since the last GAME_EVENT_MOTION
     uint32_t kinds_seen; // bit per kind, for GAME_EVENT_JOINED
@@ -276,7 +282,7 @@ typedef struct game_state {
     int combo;
     int best_combo;
     int pops;
-    int moves;      // how often the carriage was sent
+    int holds;      // how often the carriage was held
     int hits_taken; // hearts lost
     float seconds_played;
 
@@ -288,9 +294,9 @@ typedef struct game_state {
     float slow_left; // real seconds
     float slow_scale;
 
-    bool fire_tap;   // pressed since the last step
-    float danger;    // 0..1, for the stage
-    float fireworks; // after winning: seconds until the next
+    bool button;  // the touch button or the gamepad's is down
+    bool pressed; // since the last step
+    float danger; // 0..1, for the stage
 
     // The numbers on the page as last sent.
     float hud[HUD_VALUES];
@@ -302,7 +308,6 @@ typedef struct game_state {
     int attract_slot[ATTRACT_BALLS];   // the ball in the show, or -1
     vec3 attract_goal;
     float attract_goal_time;
-    float attract_fire_time;
 
     // Options. They outlive a restart.
     float aspect;

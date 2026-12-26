@@ -58,13 +58,13 @@ static void test_hot_swap(void) {
 static void test_title(void) {
     harness_open(&h);
     harness_run(&h, 60.0f);
-    // It is alive: balls bounce, the pole moves, fires and pops something.
+    // It is alive: balls bounce, the pole moves and pops something.
     CHECK(h.game->phase == GAME_PHASE_TITLE);
     CHECK(harness_balls(&h) >= 4);
-    CHECK(h.fx[GAME_FX_FIRE] > 5);
+    CHECK(h.fx[GAME_FX_TURN] > 50);
     CHECK(h.fx[GAME_FX_POP] > 3);
     // But nothing counts, and the page hears nothing of it.
-    CHECK(h.game->score == 0 && h.game->hearts == HEARTS_MAX && h.game->moves == 0);
+    CHECK(h.game->score == 0 && h.game->hearts == HEARTS_MAX && h.game->holds == 0);
     CHECK(h.fx[GAME_FX_HURT] == 0);
     for (int i = GAME_EVENT_POP; i < EVENT_IDS; ++i) {
         CHECK(h.events[i] == 0);
@@ -114,68 +114,71 @@ static void test_moving(void) {
     harness_close(&h);
 }
 
-// A press sends the carriage to the other end, always.
-static void test_sending_the_carriage(void) {
+// It goes up and down by itself, in a steady rhythm.
+static void test_carriage_never_rests(void) {
     harness_stage(&h);
     const game_pole *pole = &h.game->pole;
-    CHECK(pole->state == POLE_LOW);
-    // In the very step it arrives in, however short it was.
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_step(&h);
-    CHECK(h.fx[GAME_FX_FIRE] == 1);
-    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], 1.0f, 0.0f);
-    CHECK(pole->state == POLE_RISING && pole->carriage > CARRIAGE_LOW);
-    float way = (CARRIAGE_HIGH - CARRIAGE_LOW) / CARRIAGE_SPEED;
-    harness_run(&h, way);
-    CHECK(pole->state == POLE_HIGH && pole->carriage == CARRIAGE_HIGH);
-    CHECK(h.fx[GAME_FX_STOP] == 1);
-    harness_run(&h, 3.0f); // and there it stays
-    CHECK(pole->state == POLE_HIGH);
-
-    // Holding on makes no difference.
-    harness_key(&h, BRIDGE_KEY_SPACE, true);
-    harness_step(&h);
-    CHECK(pole->state == POLE_FALLING);
-    CHECK_NEAR(h.last_fx[GAME_FX_FIRE].f[5], -1.0f, 0.0f);
-    harness_run(&h, 3.0f);
-    CHECK(pole->state == POLE_LOW && pole->carriage == CARRIAGE_LOW);
-    harness_key(&h, BRIDGE_KEY_SPACE, false);
-    harness_run(&h, 1.0f);
-    CHECK(pole->state == POLE_LOW);
-    CHECK(h.fx[GAME_FX_FIRE] == 2);
-
-    // On its way it turns around, as often as you like.
-    harness_action(&h, GAME_ACTION_FIRE, 1.0f); // the button does the same
-    harness_action(&h, GAME_ACTION_FIRE, 0.0f);
-    harness_run(&h, way * 0.5f);
-    float reached = pole->carriage;
-    CHECK(pole->state == POLE_RISING);
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_step(&h);
-    CHECK(pole->state == POLE_FALLING && pole->carriage < reached);
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_step(&h);
-    CHECK(pole->state == POLE_RISING);
-    CHECK(h.fx[GAME_FX_FIRE] == 5);
-    CHECK(h.game->moves == 5);
+    float round_trip = 2.0f * (CARRIAGE_HIGH - CARRIAGE_LOW) / CARRIAGE_SPEED;
+    float from = pole->carriage;
+    pole_state way = pole->state;
+    float low = 99.0f;
+    float high = 0.0f;
+    int steps = (int)lroundf(10.0f * round_trip * (float)APP_STEP_HZ);
+    for (int i = 0; i < steps; ++i) {
+        float before = pole->carriage;
+        harness_step(&h);
+        CHECK(pole->carriage != before);
+        low = fminf(low, pole->carriage);
+        high = fmaxf(high, pole->carriage);
+    }
+    CHECK(low >= CARRIAGE_LOW && low < CARRIAGE_LOW + 0.05f);
+    CHECK(high <= CARRIAGE_HIGH && high > CARRIAGE_HIGH - 0.05f);
+    // After ten rounds it is where it began: no time is lost at the ends.
+    CHECK(pole->state == way);
+    CHECK_NEAR(pole->carriage, from, 0.05f);
+    CHECK(h.fx[GAME_FX_TURN] == 20);
     harness_close(&h);
 }
 
-// It stays where it is from one wave to the next.
-static void test_carriage_between_waves(void) {
-    harness_open(&h);
-    harness_play(&h, 1);
-    harness_tap(&h, BRIDGE_KEY_SPACE);
-    harness_run(&h, 0.4f);
-    h.game->hearts = 1;
-    harness_clear(&h);
-    harness_run(&h, CLEARED_TIME + 0.5f);
-    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 2);
-    CHECK(h.game->pole.state == POLE_HIGH);
-    CHECK(h.game->hearts == 2); // and a heart comes back
-    harness_action(&h, GAME_ACTION_START, 1.0f);
+static void test_holding(void) {
+    harness_stage(&h);
+    const game_pole *pole = &h.game->pole;
+    h.game->pole.state = POLE_RISING;
+    h.game->pole.carriage = 2.0f;
+    harness_key(&h, BRIDGE_KEY_SPACE, true);
     harness_step(&h);
-    CHECK(h.game->pole.state == POLE_LOW);
+    CHECK(pole->state == POLE_HELD_RISING && pole->carriage == 2.0f);
+    CHECK(h.fx[GAME_FX_HOLD] == 1 && h.last_fx[GAME_FX_HOLD].u[8] == 1);
+    harness_run(&h, 3.0f);
+    CHECK(pole->carriage == 2.0f);
+    // Let go, it travels on the way it was going.
+    harness_key(&h, BRIDGE_KEY_SPACE, false);
+    harness_step(&h);
+    CHECK(pole->state == POLE_RISING && pole->carriage > 2.0f);
+    CHECK(h.fx[GAME_FX_HOLD] == 2 && h.last_fx[GAME_FX_HOLD].u[8] == 0);
+
+    // The button does the same, also on the way down.
+    h.game->pole.state = POLE_FALLING;
+    h.game->pole.carriage = 3.0f;
+    harness_action(&h, GAME_ACTION_HOLD, 1.0f);
+    harness_run(&h, 1.0f);
+    CHECK(pole->state == POLE_HELD_FALLING && pole->carriage == 3.0f);
+    harness_action(&h, GAME_ACTION_HOLD, 0.0f);
+    harness_step(&h);
+    CHECK(pole->state == POLE_FALLING && pole->carriage < 3.0f);
+    CHECK(h.game->holds == 2);
+    harness_close(&h);
+}
+
+// What used to win: hammering the key only makes it slower now.
+static void test_hammering_gains_nothing(void) {
+    harness_stage(&h);
+    for (int i = 0; i < 40; ++i) {
+        float before = h.game->pole.carriage;
+        harness_key(&h, BRIDGE_KEY_SPACE, i % 2 == 0);
+        harness_run(&h, 0.05f);
+        CHECK(fabsf(h.game->pole.carriage - before) <= CARRIAGE_SPEED * 0.05f + 1e-3f);
+    }
     harness_close(&h);
 }
 
@@ -201,7 +204,6 @@ static void test_a_press_starts_the_wave(void) {
     harness_tap(&h, BRIDGE_KEY_SPACE);
     harness_run(&h, 0.05f);
     CHECK(h.game->phase == GAME_PHASE_PLAYING);
-    CHECK(h.game->pole.state == POLE_RISING);
     harness_close(&h);
 }
 
@@ -216,18 +218,19 @@ static void test_pause(void) {
     CHECK_NEAR(h.event[GAME_EVENT_PHASE].f[4], (float)GAME_PHASE_PAUSED, 0.0f);
     bridge_pose ball = harness_pose(&h, 0);
     float left = h.game->time_left;
+    float carriage = h.game->pole.carriage;
     harness_key(&h, BRIDGE_KEY_D, true);
     harness_key(&h, BRIDGE_KEY_SPACE, true);
     harness_run(&h, 2.0f);
     bridge_pose later = harness_pose(&h, 0);
     CHECK(later.position[0] == ball.position[0] && later.position[1] == ball.position[1]);
     CHECK(h.game->time_left == left);
-    CHECK(h.game->pole.state == POLE_LOW);
+    CHECK(h.game->pole.carriage == carriage);
     harness_key(&h, BRIDGE_KEY_SPACE, false);
     harness_action(&h, GAME_ACTION_PAUSE, 0.0f);
     harness_run(&h, 0.5f);
     CHECK(h.game->phase == GAME_PHASE_PLAYING);
-    CHECK(h.game->moves == 0); // the press in the menu was not for the pole
+    CHECK(h.game->holds == 0); // the press in the menu was not for the pole
     CHECK(h.game->time_left < left);
 
     harness_action(&h, GAME_ACTION_QUIT, 0.0f);
@@ -239,6 +242,7 @@ static void test_pause(void) {
     harness_close(&h);
 }
 
+// A wave that is done early pays, and the next one follows without a stop.
 static void test_wave_cleared(void) {
     harness_open(&h);
     harness_play(&h, 1);
@@ -246,19 +250,25 @@ static void test_wave_cleared(void) {
     CHECK(h.events[GAME_EVENT_JOINED] == 1);
     harness_clear(&h);
     h.game->time_left = 40.5f;
+    h.game->hearts = 1;
     int score = h.game->score;
     harness_forget(&h);
     harness_step(&h);
-    CHECK(h.game->phase == GAME_PHASE_CLEARED);
+    CHECK(h.events[GAME_EVENT_CLEARED] == 1);
     CHECK(h.game->score == score + 40 * 20 + 1000);
     CHECK_NEAR(h.event[GAME_EVENT_CLEARED].f[5], 800.0f, 0.0f);
     CHECK_NEAR(h.event[GAME_EVENT_CLEARED].f[6], 1000.0f, 0.0f);
-    harness_run(&h, CLEARED_TIME + 0.5f);
-    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 2);
-    harness_run(&h, READY_TIME);
+    CHECK(h.game->hearts == 2); // and a heart comes back
+    float carriage = h.game->pole.carriage;
+    harness_step(&h);
+    CHECK(h.game->pole.carriage != carriage);
+    harness_run(&h, WAVE_REST + 1.5f); // the big moment slowed the time down
+    CHECK(h.game->phase == GAME_PHASE_PLAYING && h.game->wave == 2);
+    CHECK(h.events[GAME_EVENT_PHASE] == 0);
+    CHECK(h.fx[GAME_FX_WAVE_START] == 1);
+    CHECK(harness_balls(&h) == 3);
 
     // Not without a scratch: no bonus for it.
-    CHECK(h.game->phase == GAME_PHASE_PLAYING);
     harness_clear(&h);
     h.game->untouched = false;
     harness_step(&h);
@@ -266,50 +276,52 @@ static void test_wave_cleared(void) {
     harness_close(&h);
 }
 
+// Good ones don't hold up a wave, and they stay for the next.
 static void test_harmless_balls_dont_hold_up_a_wave(void) {
     harness_open(&h);
     harness_play(&h, 1);
     harness_clear(&h);
     (void)harness_ball(&h, BALL_VOLT, BALL_M, (vec3){5.0f, 2.0f, 0.0f});
-    (void)harness_ball(&h, BALL_HEART, BALL_M, (vec3){-5.0f, 2.0f, 0.0f});
     harness_step(&h);
-    CHECK(h.game->phase == GAME_PHASE_CLEARED);
+    CHECK(h.events[GAME_EVENT_CLEARED] == 1);
+    harness_run(&h, WAVE_REST + 1.0f);
+    CHECK(h.game->wave == 2);
+    CHECK(h.game->balls[0].active && h.game->balls[0].kind == BALL_VOLT);
     harness_close(&h);
 }
 
+// Too slow: the next wave comes on top of this one.
 static void test_time_up(void) {
     harness_stage(&h);
     h.game->time_left = 0.01f;
-    harness_run(&h, 0.1f);
-    CHECK(h.game->hearts == HEARTS_MAX - 1);
-    CHECK_NEAR(h.event[GAME_EVENT_HURT].f[5], 1.0f, 0.0f); // why: the time
-    CHECK(h.game->time_left > EXTRA_TIME - 0.5f && h.game->time_left <= EXTRA_TIME);
-    CHECK(h.game->phase == GAME_PHASE_PLAYING);
-
-    h.game->hearts = 1;
-    h.game->time_left = 0.01f;
-    harness_run(&h, 0.5f);
-    CHECK(h.game->phase == GAME_PHASE_OVER);
-    CHECK(h.events[GAME_EVENT_RESULT] == 1);
-    CHECK_NEAR(h.event[GAME_EVENT_RESULT].f[11], 0.0f, 0.0f); // not won
-    CHECK(h.fx[GAME_FX_GAME_OVER] == 1);
+    harness_run(&h, 1.0f);
+    CHECK(h.game->phase == GAME_PHASE_PLAYING && h.game->wave == 2);
+    CHECK(h.game->hearts == HEARTS_MAX);
+    CHECK(h.events[GAME_EVENT_CLEARED] == 0);
+    CHECK(harness_balls(&h) == 4); // what was left, and three more
+    CHECK_NEAR(h.game->time_left, 74.0f, 0.1f);
     harness_close(&h);
 }
 
-static void test_winning_and_going_on(void) {
+// The boss is no finish line, and neither is anything after it.
+static void test_it_never_ends(void) {
     harness_open(&h);
-    harness_play(&h, 5);
-    harness_clear(&h);
-    harness_run(&h, CLEARED_TIME + 0.5f);
-    CHECK(h.game->phase == GAME_PHASE_WON);
+    harness_play(&h, 1);
+    harness_forget(&h);
+    for (int wave = 1; wave < 60; ++wave) {
+        CHECK(h.game->wave == wave && h.game->phase == GAME_PHASE_PLAYING);
+        harness_clear(&h);
+        h.game->plan.count = 0;
+        harness_run(&h, WAVE_REST + 0.4f);
+    }
+    CHECK(h.events[GAME_EVENT_PHASE] == 0 && h.events[GAME_EVENT_RESULT] == 0);
+    // Only the last heart ends it.
+    h.game->hearts = 0;
+    harness_step(&h);
+    CHECK(h.game->phase == GAME_PHASE_OVER);
     CHECK(h.events[GAME_EVENT_RESULT] == 1);
-    CHECK_NEAR(h.event[GAME_EVENT_RESULT].f[11], 1.0f, 0.0f);
-    int score = h.game->score;
-    harness_action(&h, GAME_ACTION_CONTINUE, 0.0f);
-    harness_run(&h, 0.2f);
-    CHECK(h.game->phase == GAME_PHASE_READY && h.game->wave == 6);
-    CHECK(h.game->score == score);
-    CHECK_NEAR(h.event[GAME_EVENT_HUD].f[7], 0.0f, 0.0f); // without end
+    CHECK_NEAR(h.event[GAME_EVENT_RESULT].f[5], 60.0f, 0.0f);
+    CHECK(h.fx[GAME_FX_GAME_OVER] == 1);
     harness_close(&h);
 }
 
@@ -328,15 +340,16 @@ int main(void) {
     test_hot_swap();
     test_title();
     test_moving();
-    test_sending_the_carriage();
-    test_carriage_between_waves();
+    test_carriage_never_rests();
+    test_holding();
+    test_hammering_gains_nothing();
     test_slow_motion_spares_the_pole();
     test_a_press_starts_the_wave();
     test_pause();
     test_wave_cleared();
     test_harmless_balls_dont_hold_up_a_wave();
     test_time_up();
-    test_winning_and_going_on();
+    test_it_never_ends();
     test_hud_is_not_a_flood();
     return check_report();
 }

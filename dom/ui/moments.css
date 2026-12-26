@@ -21,6 +21,12 @@
 [data-kind='core'] {
   --kind: var(--core);
 }
+[data-kind='rush'] {
+  --kind: var(--rush);
+}
+[data-kind='drag'] {
+  --kind: var(--drag);
+}
 
 /* ── Points ── */
 
