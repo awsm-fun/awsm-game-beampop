@@ -67,15 +67,15 @@ static void add(game_wave *plan, wave_entry entry) {
 static void endless_plan(game_wave *plan, int number, uint32_t seed) {
     game_state dice = {.random = (0x9E3779B9u * (uint32_t)number) ^ seed ^ 0x5EEDu};
     int beyond = number - OPENING_WAVES;
-    int budget = 14 + 2 * beyond;
+    int budget = 14 + 3 * beyond;
     if (budget > 60) {
         budget = 60;
     }
-    int at_once = 10 + beyond; // how much is there from the start
-    if (at_once > 20) {
-        at_once = 20;
+    int at_once = 12 + 2 * beyond; // how much is there from the start
+    if (at_once > 26) {
+        at_once = 26;
     }
-    float gap = fmaxf(6.0f, 13.0f - 0.35f * (float)beyond);
+    float gap = fmaxf(4.0f, 12.0f - 0.8f * (float)beyond);
     plan->time = 45.0f + 3.5f * (float)budget;
 
     // Helpers first: if the plan gets full, it is not these that stay out.

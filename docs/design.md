@@ -41,6 +41,10 @@ size, and always has the same speed over the floor, so a ball never runs out of 
 | L | 0.88 | 4.9 | 2.7 | 100 | 2 M |
 | XL | 1.3 | 5.0 | 2.2 | 50 | 2 L |
 
+**The halves of a ball dash away from the pole**, each its own way, glowing. For 0.7 s nothing can touch
+them, and they start at 2.5 times their speed. So popping a ball is never at once a second pop, or a hit: you see
+where they go, and they come back later.
+
 | Kind | Id | Looks like | What it does |
 | --- | --- | --- | --- |
 | Chrome | 0 | a mirror | the enemy. Splits when popped |
@@ -98,7 +102,7 @@ are the run's own, so no two runs are the same. The Core comes back in waves 10,
 A Volt, Heart, Rush or Drag stays out while there is still one of its kind.
 
 A bot plays all of this in `app/tests/game/test_bot.c`: that is how the numbers were found, and how
-to check new ones. Half of the good bot's runs end by wave 18 or so, half of the casual one's by wave 13.
+to check new ones. Half of the good bot's runs end by wave 30 or so, half of the casual one's by wave 13.
 Whoever only hammers, waits or holds on is gone in wave 2 or 3.
 
 ## The parts

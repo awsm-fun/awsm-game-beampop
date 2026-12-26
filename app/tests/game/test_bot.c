@@ -4,8 +4,9 @@
 //
 //   ctest runs a few games and checks that waves can be cleared and that
 //                                      tricks don't work.
-//   node build/wasm/test_bot.js 100    plays 100 games per wave and prints
-//                                      how they went, for tuning.
+//   node build/wasm/test_bot.js 100    plays 100 games in every style and prints
+//                                      how they went, for tuning. A second
+//                                      number picks one row of the table.
 
 #include <stdlib.h>
 #include <string.h>
@@ -298,16 +299,28 @@ static void print_row(const char *name, int runs, style how, float pace) {
     (void)fflush(stdout);
 }
 
-static void print_table(int runs) {
+// `only`: just this row, so that several can run side by side; -1: all.
+static void print_table(int runs, int only) {
+    static const struct {
+        const char *name;
+        style how;
+        float pace;
+    } rows[] = {
+        {"good", PLAYS, 0.0f},
+        {"casual", PLAYS_CASUALLY, 0.0f},
+        {"mashes", MASHES, 0.0f},
+        {"waits", WAITS, 0.0f},
+        {"holds on", HOLDS_ON, 0.0f},
+        // What Rush and Drag are worth, if they never ended.
+        {"casual, rush", PLAYS_CASUALLY, RUSH_PACE},
+        {"casual, drag", PLAYS_CASUALLY, DRAG_PACE},
+    };
     runs = runs < RUNS_MAX ? runs : RUNS_MAX;
-    print_row(GOOD.name, runs, PLAYS, 0.0f);
-    print_row(CASUAL.name, runs, PLAYS_CASUALLY, 0.0f);
-    print_row("mashes", runs, MASHES, 0.0f);
-    print_row("waits", runs, WAITS, 0.0f);
-    print_row("holds on", runs, HOLDS_ON, 0.0f);
-    // What Rush and Drag are worth, if they never ended.
-    print_row("casual, rush", runs, PLAYS_CASUALLY, RUSH_PACE);
-    print_row("casual, drag", runs, PLAYS_CASUALLY, DRAG_PACE);
+    for (int i = 0; i < (int)(sizeof rows / sizeof rows[0]); ++i) {
+        if (only < 0 || only == i) {
+            print_row(rows[i].name, runs, rows[i].how, rows[i].pace);
+        }
+    }
 }
 
 static float average(style how, int runs) {
@@ -320,7 +333,7 @@ static float average(style how, int runs) {
 
 int main(int argc, char **argv) {
     if (argc > 1) {
-        print_table(atoi(argv[1]));
+        print_table(atoi(argv[1]), argc > 2 ? atoi(argv[2]) : -1);
         return EXIT_SUCCESS;
     }
     float good = average(PLAYS, 6);

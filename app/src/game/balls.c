@@ -162,50 +162,83 @@ int ball_spawn(runtime_state *runtime, game_state *game, ball_kind kind, ball_si
     return slot;
 }
 
-// How bad it would be to split along `direction` from `where`: hard to see
-// for the player, into a wall, or through the pole.
-static float split_cost(const game_state *game, vec3 where, vec3 direction, vec3 right,
-                        float radius) {
-    float cost = 1.0f - fabsf(vec3_dot(direction, right));
-    for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
-        vec3 end = vec3_add(where, vec3_scale(direction, side * 1.5f));
-        float over_x = fabsf(end.x) + radius - game->arena.x * 0.5f;
-        float over_z = fabsf(end.z) + radius - game->arena.z * 0.5f;
-        cost += fmaxf(0.0f, over_x) + fmaxf(0.0f, over_z);
+// How much faster than its speed a half goes with `dash` seconds of it left.
+static float dash_pace(float dash) {
+    return 1.0f + (BALL_DASH_PACE - 1.0f) * dash / BALL_DASH_TIME;
+}
+
+// Where something ends up that goes straight and bounces between two walls.
+static float fold(float at, float reach) {
+    if (fabsf(at) > reach) {
+        at = copysignf(2.0f * reach, at) - at;
     }
-    vec3 to_pole = vec3_flat(vec3_sub(game->pole.position, where));
-    float along = vec3_dot(to_pole, direction);
-    float beside = vec3_length(vec3_sub(to_pole, vec3_scale(direction, along)));
-    if (fabsf(along) < 3.0f) {
-        cost += 3.0f * fmaxf(0.0f, radius + CARRIAGE_RADIUS + 0.1f - beside);
+    return clampf(at, -reach, reach);
+}
+
+enum { SPLIT_WAYS = 24 }; // the directions that are tried
+
+// How near a half gets to the pole on its way along `direction`, walls
+// included, from the end of its dash until a moment later.
+static float split_room(const game_state *game, vec3 where, vec3 direction, const size_def *def) {
+    static constexpr float STEP = 0.1f;
+    static constexpr float LOOK_AHEAD = 1.5f;
+    float nearest = INFINITY;
+    float way = 0.0f;
+    for (float t = 0.0f; t < LOOK_AHEAD; t += STEP) {
+        way += def->speed * dash_pace(fmaxf(0.0f, BALL_DASH_TIME - t)) * STEP;
+        if (t + STEP < BALL_DASH_TIME) {
+            continue;
+        }
+        vec3 at = {fold(where.x + direction.x * way, game->arena.x * 0.5f - def->radius), 0.0f,
+                   fold(where.z + direction.z * way, game->arena.z * 0.5f - def->radius)};
+        float gap = vec3_length(vec3_sub(at, vec3_flat(game->pole.position))) - def->radius;
+        nearest = fminf(nearest, gap);
     }
-    return cost;
+    return nearest;
+}
+
+// Two ways out for the halves: well away from the pole, and apart, best
+// sideways on screen.
+static void split_ways(game_state *game, vec3 where, const size_def *def, vec3 ways[2]) {
+    static constexpr float ENOUGH = 3.0f; // from the pole: any more is no better
+    vec3 right = {cosf(game->camera.look_yaw), 0.0f, -sinf(game->camera.look_yaw)};
+    vec3 way[SPLIT_WAYS];
+    float room[SPLIT_WAYS];
+    float start = random_between(game, -0.13f, 0.13f);
+    for (int i = 0; i < SPLIT_WAYS; ++i) {
+        float angle = start + (float)i * 2.0f * PI / (float)SPLIT_WAYS;
+        way[i] = (vec3){cosf(angle), 0.0f, sinf(angle)};
+        room[i] = fminf(ENOUGH, split_room(game, where, way[i], def));
+    }
+    float best = -INFINITY;
+    for (int i = 0; i < SPLIT_WAYS; ++i) {
+        for (int j = i + 1; j < SPLIT_WAYS; ++j) {
+            float together = vec3_dot(way[i], way[j]); // 1 the same way .. -1 opposite
+            if (together > 0.35f) {
+                continue;
+            }
+            float seen = fabsf(vec3_dot(vec3_sub(way[i], way[j]), right)); // 0..2
+            float worth = 2.0f * fminf(room[i], room[j]) + 0.5f * seen - 0.3f * together;
+            if (worth > best) {
+                best = worth;
+                ways[0] = way[i];
+                ways[1] = way[j];
+            }
+        }
+    }
 }
 
 void ball_split(game_state *game, vec3 where, float from_radius, ball_size size) {
     const size_def *def = &SIZES[size];
-    vec3 right = {cosf(game->camera.look_yaw), 0.0f, -sinf(game->camera.look_yaw)};
-    vec3 best = right;
-    float best_cost = INFINITY;
-    float start = random_between(game, -0.15f, 0.15f);
-    for (int i = 0; i < 12; ++i) {
-        float angle = start + (float)i * PI / 12.0f;
-        float c = cosf(angle);
-        float s = sinf(angle);
-        vec3 direction = {right.x * c - right.z * s, 0.0f, right.x * s + right.z * c};
-        float cost = split_cost(game, where, direction, right, def->radius);
-        if (cost < best_cost) {
-            best_cost = cost;
-            best = direction;
-        }
-    }
+    vec3 ways[2] = {{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
+    split_ways(game, where, def, ways);
 
     float reach_x = game->arena.x * 0.5f - def->radius;
     float reach_z = game->arena.z * 0.5f - def->radius;
     float top = game->arena.y - def->radius;
     float apart = fmaxf(from_radius * 0.5f, def->radius);
-    for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
-        vec3 direction = vec3_scale(best, side);
+    for (int i = 0; i < 2; ++i) {
+        vec3 direction = ways[i];
         vec3 spot = vec3_add(where, vec3_scale(direction, apart));
         spot.x = clampf(spot.x, -reach_x, reach_x);
         spot.z = clampf(spot.z, -reach_z, reach_z);
@@ -219,7 +252,8 @@ void ball_split(game_state *game, vec3 where, float from_radius, ball_size size)
         float rise = clampf(CARRIAGE_HIGH + 0.3f - spot.y, 0.0f, SPLIT_RISE);
         ball->velocity.y = sqrtf(2.0f * GRAVITY * rise);
         ball->formed = 1.0f;
-        ball->grace = BALL_SPLIT_GRACE;
+        ball->grace = BALL_DASH_TIME;
+        ball->dash = BALL_DASH_TIME;
         ball->heat = 1.0f;
     }
 }
@@ -303,8 +337,9 @@ static void move_vertically(runtime_state *runtime, const game_state *game, game
 }
 
 static void move_ball(runtime_state *runtime, const game_state *game, game_ball *ball, float dt) {
-    ball->position.x += ball->velocity.x * dt;
-    ball->position.z += ball->velocity.z * dt;
+    float pace = dash_pace(ball->dash);
+    ball->position.x += ball->velocity.x * pace * dt;
+    ball->position.z += ball->velocity.z * pace * dt;
     if (bounce_between(&ball->position.x, &ball->velocity.x, game->arena.x * 0.5f - ball->radius)) {
         play_bounce(runtime, ball, (vec3){copysignf(1.0f, ball->velocity.x), 0.0f, 0.0f});
     }
@@ -395,6 +430,7 @@ static bool collides(const game_ball *ball) {
 static void age_ball(const game_state *game, game_ball *ball, float dt) {
     ball->age += dt;
     ball->grace = fmaxf(0.0f, ball->grace - dt);
+    ball->dash = fmaxf(0.0f, ball->dash - dt);
     ball->armour = fmaxf(0.0f, ball->armour - dt);
     ball->clash_quiet = fmaxf(0.0f, ball->clash_quiet - dt);
     if (ball->leaves) {
@@ -420,7 +456,8 @@ static void age_ball(const game_state *game, game_ball *ball, float dt) {
         float damage = (float)ball->hits / (float)CORE_HITS;
         ball->heat = mixf(ball->heat, damage, easing(6.0f, dt));
     } else {
-        ball->heat = fmaxf(0.0f, ball->heat - dt / 0.35f);
+        // It glows for as long as nothing can touch it.
+        ball->heat = fmaxf(ball->dash / BALL_DASH_TIME, ball->heat - dt / 0.35f);
     }
 }
 

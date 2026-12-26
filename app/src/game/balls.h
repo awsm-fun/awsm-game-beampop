@@ -31,7 +31,7 @@ int balls_of_kind(const game_state *game, ball_kind kind);
 // arena is full.
 int ball_spawn(runtime_state *runtime, game_state *game, ball_kind kind, ball_size size);
 
-// Throws two balls out of `where`, up and apart.
+// Throws two balls out of `where`, up, apart, and well away from the pole.
 void ball_split(game_state *game, vec3 where, float from_radius, ball_size size);
 
 // Turns a ball around so that it moves away from `from`.

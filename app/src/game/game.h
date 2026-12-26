@@ -147,8 +147,12 @@ static constexpr float WAVE_REST = 1.6f;   // a breath between two waves; play g
 
 static constexpr float BALL_FORM_TIME = 0.6f;
 static constexpr float BALL_FADE_TIME = 0.4f;
-static constexpr float BALL_SPLIT_GRACE = 0.25f; // a new half can't hurt yet
-static constexpr float SPAWN_CLEARANCE = 3.5f;   // from the pole to a new ball's surface
+static constexpr float BALL_SPLIT_GRACE = 0.25f; // a new ball can't hurt yet
+// New halves dash away from the pole. Meanwhile they can neither hurt nor be
+// popped by the carriage, so that a split is no instant reward or penalty.
+static constexpr float BALL_DASH_TIME = 0.7f;
+static constexpr float BALL_DASH_PACE = 2.5f;  // times its speed at first, then less and less
+static constexpr float SPAWN_CLEARANCE = 3.5f; // from the pole to a new ball's surface
 
 static constexpr float BLAST_RADIUS = 3.6f;
 static constexpr float BLAST_FUSE = 0.12f; // from being caught in a blast to going off
@@ -197,6 +201,7 @@ typedef struct game_ball {
     quat rotation;
     float formed; // 0..1; solid at 1
     float grace;  // seconds left in which it can't hurt, nor be popped by the carriage
+    float dash;   // a new half: seconds left of its dash away from the pole
     float armour; // the Core: seconds until it can be hit again
     float heat;   // what the renderer sees, see docs/design.md
     float fuse;   // a Nova caught in a blast: seconds until it goes off (0 = not lit)

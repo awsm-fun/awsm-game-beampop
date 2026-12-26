@@ -1,6 +1,7 @@
 // test_rules.c — what carriage, pole, balls and blasts do to each other.
 
 #include "game/harness.h"
+#include "game/maths.h"
 
 static harness h;
 
@@ -57,10 +58,51 @@ static void test_halves_are_seen_apart_and_dont_hurt_at_once(void) {
                   (halves[0]->velocity.z - halves[1]->velocity.z) * sinf(yaw);
     CHECK(fabsf(apart) > halves[0]->speed); // of twice that, sideways on screen
     CHECK(halves[0]->velocity.y > 1.0f && halves[1]->velocity.y > 1.0f);
-    harness_run(&h, BALL_SPLIT_GRACE * 0.8f);
+    harness_run(&h, BALL_DASH_TIME * 0.9f);
     CHECK(h.game->hearts == HEARTS_MAX);
     CHECK(h.events[GAME_EVENT_POP] == 1); // not shredded by the same touch either
     harness_close(&h);
+}
+
+// Wherever a ball is popped, its halves are out of reach of a pole that stands
+// still before they count again, and stay so for a moment.
+static void test_halves_get_away(void) {
+    static const vec3 poles[] = {{0}, {7.3f, 0.0f, 4.3f}, {-7.3f, 0.0f, 0.0f}, {2.0f, 0.0f, -4.3f}};
+    static const ball_size sizes[] = {BALL_M, BALL_L, BALL_XL};
+    float nearest = 99.0f;
+    for (int i = 0; i < 4 * 3 * 12; ++i) {
+        harness_open(&h);
+        harness_play(&h, 1);
+        harness_clear(&h);
+        h.game->pole.position = poles[i % 4];
+        ball_size size = sizes[i / 4 % 3];
+        float angle = (float)(i / 12) * 0.5236f;
+        game_ball *ball = harness_ball(&h, BALL_CHROME, size, (vec3){0.0f, 2.0f, 0.0f});
+        float away = ball->radius + 0.3f;
+        float reach_x = 8.0f - ball->radius;
+        float reach_z = 5.0f - ball->radius;
+        ball->position.x = clampf(poles[i % 4].x + away * cosf(angle), -reach_x, reach_x);
+        ball->position.z = clampf(poles[i % 4].z + away * sinf(angle), -reach_z, reach_z);
+        hold_carriage(1.4f);
+        harness_step(&h);
+        CHECK(h.game->pops == 1);
+        for (int step = 0; step < 170; ++step) {
+            harness_step(&h);
+            for (int k = 0; k < GAME_BALL_COUNT; ++k) {
+                const game_ball *half = &h.game->balls[k];
+                if (half->active && half->grace <= 0.0f) {
+                    vec3 gap = vec3_flat(vec3_sub(half->position, h.game->pole.position));
+                    nearest = fminf(nearest, vec3_length(gap) - half->radius);
+                }
+            }
+        }
+        CHECK(h.game->pops == 1 && h.game->hearts == HEARTS_MAX);
+        harness_close(&h);
+    }
+    CHECK(nearest > 2.0f);
+    if (nearest <= 2.0f) {
+        fprintf(stderr, "nearest %.2f\n", (double)nearest);
+    }
 }
 
 // The one rule: the carriage pops, the pole below it and above it gets hurt.
@@ -362,6 +404,7 @@ static void test_slow_motion(void) {
 int main(void) {
     test_splitting();
     test_halves_are_seen_apart_and_dont_hurt_at_once();
+    test_halves_get_away();
     test_carriage_and_pole();
     test_passing_pops();
     test_being_hurt();
