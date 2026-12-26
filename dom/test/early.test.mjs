@@ -1,4 +1,4 @@
-// The render worker's early download of the scene bundle
+// The renderer's early download of the scene bundle
 // (renderer/web/early.js): the pack table, each download handed over once, a
 // failed one left to the Rust loader (its own fetch) with the bar told to
 // stop, a body of the wrong size fetched again past the cache, and the

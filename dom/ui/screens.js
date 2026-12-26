@@ -41,6 +41,7 @@ export function logo() {
   );
 }
 
+// onQuit: null for no QUIT.
 export function titleScreen({ menus, startWave, onStart, onOptions, onQuit }) {
   const start = hexButton('START', { class: 'hex-start', onclick: onStart });
   if (startWave > 1) start.append(h('span', { class: 'hex-note' }, `from wave ${startWave}`));
@@ -61,8 +62,8 @@ export function titleScreen({ menus, startWave, onStart, onOptions, onQuit }) {
         'div',
         { class: 'title-row' },
         iconButton('gear', 'OPTIONS', { onclick: onOptions }),
-        h('span', { class: 'bar', 'aria-hidden': 'true' }),
-        iconButton('power', 'QUIT', { onclick: onQuit }),
+        onQuit && h('span', { class: 'bar', 'aria-hidden': 'true' }),
+        onQuit && iconButton('power', 'QUIT', { onclick: onQuit }),
       ),
       divider(),
     ),
@@ -193,7 +194,7 @@ export function optionsScreen({ menus, options, host }) {
         optionRow('Graphics', 'resolution, anti-aliasing', graphics),
         simple.row,
         host.fullscreen.available ? fullscreen.row : null,
-        stats.row,
+        host.allows.tools ? stats.row : null,
       ),
       h(
         'div',
@@ -216,9 +217,10 @@ export function optionsScreen({ menus, options, host }) {
   return { root };
 }
 
-export function creditsScreen({ menus }) {
+// links: false where nothing may lead away from the game.
+export function creditsScreen({ menus, links }) {
   const back = iconButton('back', 'BACK', { onclick: () => menus.close('credits') });
-  const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const link = (href, text) => (links ? h('a', { href, target: '_blank', rel: 'noopener' }, text) : text);
   const root = screen(
     'credits',
     'Credits',

@@ -21,13 +21,16 @@
 //
 // The files in kit/ are awsm-renderer-kit's page side, shared by every
 // awsm-renderer app: copies synced from the kit (its scripts/sync-js.sh),
-// not edited here. They show what the render worker sends; the policy and
+// not edited here. They show what the renderer sends; the policy and
 // the numbers live in the kit's Rust crates, which the renderer links.
 
 import { STORAGE_PREFIX, createGame } from '../game.js';
+import { id as portalId, sdk } from '../portal.js';
+import { Portal } from '../portals/portal.js';
 import { load as loadApp } from './app.js';
 import { Bridge, RECORD } from './bridge.js';
 import { fatal, loadingDone, loadingDownload, loadingLog, loadingStart, loadingStep, showErrors } from './loading.js';
+import { storageGet, storageSet } from './kit/kit-web.js';
 import { Settings, resetSettingsIfAsked } from './kit/settings.js';
 import { Tuner } from './kit/tune.js';
 import { startRenderer as loadRenderer } from './renderer.js';
@@ -238,8 +241,12 @@ function main() {
   // the options or with F; the canvas follows through Settings' resize
   // observer.
 
+  const portal = new Portal(sdk, { id: portalId, storage: { get: storageGet, set: storageSet }, log: loadingLog });
+  const { allows } = portal;
+
   const fullscreenListeners = [];
   installFullscreen({
+    ...(allows.fullscreen ? {} : { key: null }),
     onChange(active, how) {
       for (const listener of fullscreenListeners) listener(active, how);
     },
@@ -306,6 +313,8 @@ function main() {
     openGraphics: () => settings?.open(),
     dialogOpen,
     stats,
+    portal,
+    allows,
     setSimple(on) {
       if (on === simple) return;
       simple = on;
@@ -313,7 +322,7 @@ function main() {
       tuner?.costChanged(); // it may find room for more pixels now
     },
     fullscreen: {
-      available: fullscreenAvailable(),
+      available: allows.fullscreen && fullscreenAvailable(),
       isOn: isFullscreen,
       toggle: toggleFullscreen,
       onChange: (listener) => fullscreenListeners.push(listener),
@@ -346,12 +355,14 @@ function main() {
 
   // ── Go ──
 
-  window.__awsm = {
-    swapApp,
-    get bridge() {
-      return app?.bridge ?? null;
-    },
-  };
+  if (allows.tools) {
+    window.__awsm = {
+      swapApp,
+      get bridge() {
+        return app?.bridge ?? null;
+      },
+    };
+  }
   startApp();
 }
 

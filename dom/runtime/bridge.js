@@ -48,7 +48,7 @@ export const LAYOUT = {
     gpu_frame_us: 16,
     gpu_frame_count: 20,
     app_late: 24,
-    detail: 28, // written by the render worker: the `detail` bits below
+    detail: 28, // written by the renderer: the `detail` bits below
     frame_interval: 32,
     paced_skips: 36,
   },
@@ -250,7 +250,7 @@ export class Bridge {
     return this.#u32[(this.#base + byteOffset) >>> 2];
   }
 
-  // ── dom → app ring (this thread is the producer) ────────────────────────
+  // ── dom → app ring (the page is the producer) ────────────────────────
 
   // A key went down or up. Returns false if the ring was full (the app is not
   // keeping up); the key is then lost, and counted in the ring's `dropped`.
@@ -277,7 +277,7 @@ export class Bridge {
   #push(type, words) {
     const ring = this.#toApp;
     const headIndex = (ring + RING.head) >>> 2;
-    const head = Atomics.load(this.#u32, headIndex); // only this thread writes it
+    const head = Atomics.load(this.#u32, headIndex); // only the page writes it
     const tail = Atomics.load(this.#u32, (ring + RING.tail) >>> 2);
     const capacity = this.#u32[(ring + RING.capacity) >>> 2];
     if (((head - tail) >>> 0) >= capacity) {
@@ -299,14 +299,14 @@ export class Bridge {
     return true;
   }
 
-  // ── app → dom ring (this thread is the consumer) ────────────────────────
+  // ── app → dom ring (the page is the consumer) ────────────────────────
 
   // Calls `onRecord(view)` for every waiting record, oldest first. `view` has
   // .type, .step, .u(i) and .f(i), and is reused: copy out what you keep.
   drain(onRecord) {
     const ring = this.#fromApp;
     const tailIndex = (ring + RING.tail) >>> 2;
-    let tail = Atomics.load(this.#u32, tailIndex); // only this thread writes it
+    let tail = Atomics.load(this.#u32, tailIndex); // only the page writes it
     const head = Atomics.load(this.#u32, (ring + RING.head) >>> 2);
     const capacity = this.#u32[(ring + RING.capacity) >>> 2];
     while (tail !== head) {
@@ -321,7 +321,7 @@ export class Bridge {
 
   // ── Stats ───────────────────────────────────────────────────────────────
   //
-  // The stats panel no longer reads these: the render worker measures and
+  // The stats panel no longer reads these: the renderer measures and
   // posts it a report (awsm-renderer-kit), and it owns `detail` too (from
   // the groups the panel has open), so the page never writes the block.
   // These readers stay for a game's own tools (an auto-tuner, a debug HUD).

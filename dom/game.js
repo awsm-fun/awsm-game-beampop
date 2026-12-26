@@ -5,7 +5,7 @@
 // (app/src/game/); this file hears about them as events and answers with
 // actions. The tables both sides follow are in docs/design.md.
 //
-// The runtime (dom/runtime/main.js) owns the canvas and the workers, and
+// The runtime (dom/runtime/main.js) owns the canvas, starts the app and the renderer, and
 // calls createGame() once.
 
 import { Sound } from './audio/sound.js';
@@ -54,14 +54,16 @@ const IN_PLAY = [PHASE.READY, PHASE.PLAYING];
 //   stats { isOpen, setOpen }           the kit's stats panel
 //   fullscreen { available, isOn, toggle, onChange }
 //   setSimple(on)  simple graphics
+//   portal, allows                      the games portal (dom/portals/portal.js)
 export function createGame(host) {
   const storage = { get: storageGet, set: storageSet };
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const options = new Options({ prefix: STORAGE_PREFIX, storage, reducedMotion, slow: matchMedia('(pointer: coarse)').matches });
-  const best = new BestScore({ prefix: STORAGE_PREFIX, storage });
-  const wanted = Number.parseInt(queryGet('wave') ?? '', 10);
+  const { portal, allows } = host;
+  const best = new BestScore({ prefix: STORAGE_PREFIX, storage: portal.storage });
+  const wanted = allows.tools ? Number.parseInt(queryGet('wave') ?? '', 10) : 1;
   const firstWave = wanted >= 1 && wanted <= 99 ? wanted : 1;
-  const shot = queryHas('shot'); // pictures of the scene alone
+  const shot = allows.tools && queryHas('shot'); // pictures of the scene alone
   document.body.classList.toggle('shot', shot);
 
   let phase = PHASE.TITLE;
@@ -111,7 +113,8 @@ export function createGame(host) {
       hold: (on) => action(ACTION.HOLD, on ? 1 : 0),
     },
     playing,
-    dialogOpen: host.dialogOpen,
+    dialogOpen: () => host.dialogOpen() || held || portal.waiting,
+    escape: allows.escape,
     onPause: pause,
     onUsed: (what) => hud.used(what),
     onPad: () => sound.wake(),
@@ -135,28 +138,50 @@ export function createGame(host) {
       // this only right after a press.
       const { available, isOn, toggle } = host.fullscreen;
       if (document.body.dataset.input === 'touch' && available && !isOn()) toggle();
-      start(firstWave);
+      go('start', () => start(firstWave));
     },
     onOptions: () => menus.open('options'),
-    onQuit: () => menus.open('bye'),
+    onQuit: allows.quit ? () => menus.open('bye') : null,
   });
   const pauseMenu = pauseScreen({
     menus,
-    onResume: () => action(ACTION.PAUSE, 0),
-    onRestart: () => start(run.wave),
+    onResume: () => go('resume', () => action(ACTION.PAUSE, 0)),
+    onRestart: () => go('again', () => start(run.wave)),
     onOptions: () => menus.open('options'),
     onQuit: quit,
   });
   const optionsMenu = optionsScreen({ menus, options, host });
-  const credits = creditsScreen({ menus });
+  const credits = creditsScreen({ menus, links: allows.links });
   const results = resultsScreen({
     menus,
-    onAgain: () => start(run.wave),
+    onAgain: () => go('again', () => start(run.wave)),
     onTitle: quit,
   });
   const bye = byeScreen({ menus });
   for (const { root } of [title, results, pauseMenu, optionsMenu, credits, bye]) screens.append(root);
   title.setBest(best.value);
+
+  // ── Ads ──
+
+  // An ad covers the game: it stands still, silent, and hears no keys.
+  let held = false;
+  function hold(on) {
+    if (on === held) return;
+    held = on;
+    sound.quiet('ad', on);
+    input.release();
+    if (on) pause();
+  }
+
+  // Plays on, after the ad there may be at this point. One press is enough.
+  async function go(at, then) {
+    if (portal.waiting) return;
+    screens.inert = true;
+    await portal.pause(at);
+    screens.inert = false;
+    then();
+    window.focus(); // an ad may have taken the keyboard
+  }
 
   // ── What the player asks for ──
 
@@ -231,6 +256,7 @@ export function createGame(host) {
     phase = next;
     if (shown) document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
     const inRun = phase !== PHASE.TITLE;
+    portal.playing(IN_PLAY.includes(phase));
     hud.show(inRun);
     input.showTouch(IN_PLAY.includes(phase));
     clearTimeout(resultsTimer);
@@ -271,6 +297,7 @@ export function createGame(host) {
     run.score = Math.max(run.score, result.score);
     keepBest();
     const isBest = run.wave === 1 && result.score > run.best;
+    if (isBest) portal.happy();
     results.open(result, { isBest, record: run.best });
   }
 
@@ -345,14 +372,23 @@ export function createGame(host) {
   SETTINGS.calm();
   resized();
 
+  portal.start({
+    hold,
+    mute: (on) => sound.quiet('portal', on),
+    // The portal may remember more than this browser does.
+    ready: () => title.setBest(best.value),
+  });
+
   // For scripts and tests: start a wave, send any action, read the numbers.
-  window.__beampop = {
-    start,
-    action,
-    get hud() {
-      return { ...lastHud };
-    },
-  };
+  if (allows.tools) {
+    window.__beampop = {
+      start,
+      action,
+      get hud() {
+        return { ...lastHud };
+      },
+    };
+  }
 
   return {
     onEvent,
@@ -372,6 +408,7 @@ export function createGame(host) {
       shown = true;
       document.body.dataset.phase = PHASE_NAMES[phase] ?? 'title';
       if (phase === PHASE.TITLE) menus.open('title');
+      portal.loaded();
       // Only now: the first picture comes before the first sound.
       sound.load(host.baseUrl);
     },

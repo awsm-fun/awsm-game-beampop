@@ -16,7 +16,7 @@
 #include "runtime/bridge.h"
 #include "runtime/math3d.h"
 
-// ── Talking to the other threads ───────────────────────────────────────────
+// ── Talking to the other parts ─────────────────────────────────────────────
 
 // Tells the renderer that scene node `name` now follows pose slot `slot`.
 static void send_bind(runtime_state *runtime, uint32_t slot, const char *name) {

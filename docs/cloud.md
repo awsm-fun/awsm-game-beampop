@@ -84,10 +84,6 @@ put them on a domain where people sign in.
 3. In its settings, add an *object lifecycle rule* that deletes files after 14 days.
 4. Create an API token with *Object Read & Write*, **for this bucket only**. It shows you an *Access Key ID* and
    a *Secret Access Key*.
-5. Only for apps with threads, on a domain of yours: under *Rules*, add a *response header transform rule* for
-   that address. It sets `Cross-Origin-Opener-Policy` to `same-origin` and `Cross-Origin-Embedder-Policy` to
-   `require-corp`. They run without it too, but a second preview in the same tab can then hang until you
-   reload the page. To check the rule, run `curl -I` with the link of a preview: it lists both headers.
 
 **In the cloud environment,** at [claude.ai/code](https://claude.ai/code), edit it:
 

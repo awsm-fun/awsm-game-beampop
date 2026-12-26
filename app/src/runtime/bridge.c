@@ -12,7 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <emscripten/atomic.h>
 
 static uint32_t align_up(uint32_t n) {
     return (n + (BRIDGE_ALIGN - 1u)) & ~(BRIDGE_ALIGN - 1u);
@@ -24,7 +23,7 @@ static void *at(bridge_header *bridge, uint32_t offset) {
 }
 
 // Fills the section table of `h` and returns the total block size. This is
-// where the capacities in bridge.h turn into the numbers the other threads
+// where the capacities in bridge.h turn into the numbers the other sides
 // read.
 static uint32_t fill_layout(bridge_header *h) {
     uint32_t offset = align_up((uint32_t)sizeof(bridge_header));
@@ -204,7 +203,6 @@ void bridge_snapshot_publish(bridge_header *bridge, bridge_snapshot_header *snap
     uint32_t version = atomic_load_explicit(&snapshot->version, memory_order_relaxed);
     atomic_store_explicit(&snapshot->version, version + 1u, memory_order_release);
     atomic_store_explicit(&bridge->latest_step, snapshot->step, memory_order_release);
-    emscripten_atomic_notify((void *)&bridge->latest_step, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
 }
 
 // ── Frame pacing ───────────────────────────────────────────────────────────
@@ -219,22 +217,7 @@ uint32_t bridge_frame_time(bridge_header *bridge) {
     return atomic_load_explicit(&bridge->frame_time_us, memory_order_acquire);
 }
 
-uint32_t bridge_wait_frame(bridge_header *bridge, uint32_t last) {
-    for (;;) {
-        uint32_t now = atomic_load_explicit(&bridge->frame_tick, memory_order_acquire);
-        if (now != last) {
-            return now;
-        }
-        // `memory.atomic.wait32`: sleeps only while the word still equals
-        // `last`, so a tick that lands between the load above and this call
-        // is not missed. Wake-ups can be spurious; the loop re-checks.
-        emscripten_atomic_wait_u32((void *)&bridge->frame_tick, last,
-                                   ATOMICS_WAIT_DURATION_INFINITE);
-    }
-}
-
 void bridge_signal_frame(bridge_header *bridge, uint32_t time_us) {
     atomic_store_explicit(&bridge->frame_time_us, time_us, memory_order_release);
     atomic_fetch_add_explicit(&bridge->frame_tick, 1u, memory_order_release);
-    emscripten_atomic_notify((void *)&bridge->frame_tick, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
 }

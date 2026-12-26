@@ -1,11 +1,11 @@
 // RUNTIME: shared by every game; your game goes in app/src/game/ and dom/game.js
 //
 // runtime.h — runs your game, one fixed step at a time, and is the only code
-// that talks to the other two threads for it.
+// that talks to the other two parts for it.
 //
 // Nothing here knows about the browser, or about what your game is. The runtime
 // talks to the outside world only through the bridge block, so the same code
-// runs in the page's worker (web_main.c) and, with no browser at all, in the
+// runs in the page (web_main.c) and, with no browser at all, in the
 // tests (app/tests/).
 //
 // Every fixed step (runtime_step) does four things, in order:

@@ -17,9 +17,10 @@ const HOLD_BUTTONS = [PAD.A, PAD.LEFT_TRIGGER, PAD.RIGHT_TRIGGER];
 // send: { key(id, down), look(dx, dy, zoom), stick(x, y), hold(on) }
 // playing(): whether the game takes input now
 // dialogOpen(): one of the kit's own dialogs is open and has the keyboard
+// escape: whether Escape pauses (P always does)
 // onUsed(what): 'move', 'look' or 'hold' was used
 // onPad(): a button of the gamepad went down (the browser has no event for it)
-export function installInput({ canvas, root, menus, keyCodes, holdKey, send, playing, dialogOpen, onPause, onUsed, onPad }) {
+export function installInput({ canvas, root, menus, keyCodes, holdKey, send, playing, dialogOpen, escape = true, onPause, onUsed, onPad }) {
   const held = new Set(); // keys the game has been told are down
   // Pressed in a menu and not let go yet: a held Space that started the game
   // must not also hold.
@@ -41,7 +42,7 @@ export function installInput({ canvas, root, menus, keyCodes, holdKey, send, pla
       if (menus.key(event)) event.preventDefault();
       return;
     }
-    if (event.code === 'Escape' || event.code === 'KeyP') {
+    if ((event.code === 'Escape' && escape) || event.code === 'KeyP') {
       if (!event.repeat && playing()) onPause();
       return;
     }

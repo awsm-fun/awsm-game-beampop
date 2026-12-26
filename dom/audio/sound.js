@@ -23,6 +23,7 @@ export class Sound {
   #ended = -1e9; // when it broke, ms
   #speed = 0;
   #layers = '';
+  #silence = new Set(); // why nothing is heard now
 
   // `engine`: another one, for tests.
   constructor({ log, engine = new Engine({ log }) }) {
@@ -32,7 +33,15 @@ export class Sound {
     for (const event of ['pointerdown', 'pointerup', 'keydown', 'touchend']) {
       window.addEventListener(event, () => engine.wake(), { capture: true, passive: true });
     }
-    document.addEventListener('visibilitychange', () => engine.setQuiet(document.hidden));
+    document.addEventListener('visibilitychange', () => this.quiet('hidden', document.hidden));
+  }
+
+  // Silence, for a reason of its own: a page out of sight, an ad, the portal's
+  // sound switch. It ends when the last reason has.
+  quiet(reason, on) {
+    if (on) this.#silence.add(reason);
+    else this.#silence.delete(reason);
+    this.#engine.setQuiet(this.#silence.size > 0);
   }
 
   // `baseUrl`: the site's root, ending in `/`.

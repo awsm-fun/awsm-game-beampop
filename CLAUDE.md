@@ -7,7 +7,8 @@ Read it first.
 
 | | |
 | --- | --- |
-| What it is | Beampop, a 3D arcade game on three threads: C has the rules, a Rust worker draws with WebGL2, a plain JavaScript page has the menus and input |
+| What it is | Beampop, a 3D arcade game in three parts on one thread: C has the rules, Rust draws with WebGL2, a plain JavaScript page has the menus and input |
+| This branch | `single-threaded`: the version for games portals (Poki, CrazyGames, …). awsm.fun gets `main` |
 | Your code | `app/src/game/` (rules, C), `renderer/src/stage/` (the look, Rust and GLSL), `dom/game.js` and `dom/ui/` (the page). `app/src/runtime/`, `dom/runtime/` and the rest of `renderer/` run it and rarely change |
 | Run it | `task dev OPEN=`, then http://127.0.0.1:8000. It rebuilds on save, and `OPEN=` keeps it from opening a window |
 | Check it | `task check`: everything CI runs |
@@ -17,7 +18,8 @@ Read it first.
 | The rules | [docs/design.md](docs/design.md), with the tables the three parts share |
 | Sound | Two audio editor projects, `media/live/audio/effects/` and `media/live/audio/music/`. The mix is `dom/audio/mix.js`. What each sound is for: [docs/sound.md](docs/sound.md) |
 | The look | [docs/look.md](docs/look.md) |
-| Publishing | The `main-site` repo puts the game on awsm.fun: "Deploying" in the README. Pushing or merging here publishes nothing |
+| Portals | `task portals` packs a zip for each: [docs/portals.md](docs/portals.md). Their SDKs are wrapped in `dom/portals/` |
+| Publishing | On portals: [docs/portals.md](docs/portals.md). On awsm.fun: from `main` only, by the `main-site` repo. Pushing or merging here publishes nothing |
 
 ## Who does what
 
@@ -56,7 +58,7 @@ The main session does the work, asks the questions and owns the result. It can c
 - If a check fails, say so and show the output. Never call something tested that wasn't.
 - Close the browsers, servers and editors you started when you are done. Leave alone the
   ones you didn't start.
-- `app/src/runtime/bridge.h` is the contract between the threads. Its mirrors, `renderer/src/bridge.rs` and
+- `app/src/runtime/bridge.h` is the contract between the parts. Its mirrors, `renderer/src/bridge.rs` and
   `dom/runtime/bridge.js`, change together with it; `task check` compares them.
 - `dom/runtime/kit/` comes from awsm-renderer-kit. Update it with that repo's `scripts/sync-js.sh`, never by hand.
 

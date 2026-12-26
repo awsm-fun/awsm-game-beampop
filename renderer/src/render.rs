@@ -71,8 +71,8 @@ struct State {
 }
 
 /// Work that needs the renderer to itself across awaits. The `App` is taken
-/// out of [`STATE`] while it runs, so no frame is drawn, and the app thread,
-/// which is woken by frames, simply sleeps. Page messages that arrive
+/// out of [`STATE`] while it runs, so no frame is drawn, and the app,
+/// which is called by frames, stands still. Page messages that arrive
 /// meanwhile wait in `State` (see [`run_job`]).
 enum Job {
     /// The page's Settings changed the anti-aliasing.
@@ -182,8 +182,8 @@ pub fn start() {
 }
 
 /// `{type: 'init'}`: start rendering to `canvas`. `base_url` is the absolute
-/// URL of the site root; a worker cannot rely on relative URLs resolving
-/// against the page.
+/// URL of the site root; relative URLs would resolve against the page's
+/// own address.
 pub fn init(
     canvas: HtmlCanvasElement,
     base_url: String,

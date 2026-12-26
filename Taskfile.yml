@@ -8,12 +8,13 @@
 #   taskfile/media.yml     media:*     the scene bundle
 #   taskfile/dev.yml       dev:*       dev server + file watchers
 #
-# Everything is built into dist/, which is exactly what gets deployed. Each
+# Everything is built into dist/. `task portals` packs that for the games portals,
+# into dist-portals/ (docs/portals.md). Each
 # build task writes its dist/<name>.stamp LAST; the dev server watches those
 # stamps to know when to swap the app or reload the page.
 #
 # Run `task` to list the tasks. Variables can be set on the command line,
-# e.g. `task dev PORT=9000 OPEN=` or `task build COI=0`.
+# e.g. `task dev PORT=9000 OPEN=` or `task serve PORT=9000`.
 version: '3'
 
 vars:
@@ -105,6 +106,12 @@ tasks:
       - test -f dist/bundle/scene.toml
       - test -f dist/sound/effects/project.toml
       - node tools/check-public.mjs --folder dist
+
+  portals:
+    desc: 'Release build, then a zip for each games portal in dist-portals/ (docs/portals.md). Usage: task portals [-- <portal> …]'
+    cmds:
+      - task: build
+      - node tools/portals.mjs {{.CLI_ARGS}}
 
   dev:
     desc: 'Build, serve at http://127.0.0.1:{{.PORT}}, and on every save rebuild just the part that changed (app/ hot-swaps; the rest reloads the page)'

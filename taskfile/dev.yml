@@ -6,7 +6,7 @@
 # stamp change and tells the page what to do:
 #
 #   you save under   the watcher runs      stamp            the page
-#   app/             task app:dev          app.stamp        swaps the app worker
+#   app/             task app:dev          app.stamp        swaps the app
 #   renderer/        task renderer:dev     renderer.stamp   reloads
 #   dom/             task dom:build        dom.stamp        reloads
 #   media/           task media:build      media.stamp      reloads
@@ -28,7 +28,7 @@ vars:
 
 tasks:
   server:
-    desc: 'Serve dist/ at http://127.0.0.1:{{.PORT}} with COOP/COEP headers and live reload (no build)'
+    desc: 'Serve dist/ at http://127.0.0.1:{{.PORT}} with live reload (no build)'
     dir: '{{.ROOT_DIR}}'
     preconditions:
       - sh: command -v node

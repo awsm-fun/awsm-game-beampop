@@ -218,8 +218,6 @@ static void test_frame_tick(void) {
     bridge_signal_frame(b, 0xFFFFFFF0u);
     CHECK(bridge_frame_tick(b) == tick + 2);
     CHECK(bridge_frame_time(b) == 0xFFFFFFF0u); // always the latest
-    // The tick has already moved on, so this returns without sleeping.
-    CHECK(bridge_wait_frame(b, tick) == tick + 2);
     bridge_destroy(b);
 }
 

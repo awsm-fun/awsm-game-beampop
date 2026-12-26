@@ -91,9 +91,8 @@ endif()
 
 # --- Memory -----------------------------------------------------------------------
 # The bridge block lives in this module's memory, and the page and the renderer
-# read it from the same thread. So the memory is an ordinary ArrayBuffer (no
-# -pthread), which needs no special headers and works in any iframe. The atomics
-# stay: bridge.c is the same as in the threaded version, and they cost nothing.
+# read it there: an ordinary ArrayBuffer, which needs no special headers and works
+# in any iframe. The atomics keep reads and writes in the order they are written.
 add_compile_options(-matomics -mbulk-memory)
 
 # --- Library: the app itself, shared by the browser entry point and the tests -----

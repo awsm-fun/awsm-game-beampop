@@ -6,7 +6,7 @@ description: How to run the app in a real browser and check that it works - head
 # Testing in the browser
 
 Use the `chrome-headless` tools. It is real Chrome with the real GPU, only without a
-window, so WebGL2, threads and full frame rates all work.
+window, so WebGL2 and full frame rates work.
 
 (In a Claude Code cloud session there is no GPU: use the `cloud-rendering` skill there.)
 
@@ -32,7 +32,6 @@ others alone.
 
 | What you see | Look at |
 | --- | --- |
-| "not cross-origin isolated", no `SharedArrayBuffer` | The page wasn't served with the COOP and COEP headers: use this repo's own tasks |
 | Loading never ends | The loading screen's last line, then failed requests in the network list |
 | Black, no errors | Whether there is a WebGL2 context, then whether the camera looks at anything |
 | It works after a reload only | Something races at the start, or an old file came from the cache |

@@ -11,14 +11,24 @@ the rest of the pole. The waves never end: how far can you get?
 | W A S D, arrows, left stick | move the pole |
 | Hold Space, A, or the button on a touch screen | keep the cylinder where it is |
 | Drag, right stick | orbit the camera; wheel or pinch zooms |
-| Esc | pause |
+| Esc, P | pause |
 | M | sound on and off |
 
 It needs a browser with WebGL2. The rules are in [docs/design.md](docs/design.md).
 
-It runs on three threads that share one block of memory: a C app has the rules, a Rust worker draws
+It is made of three parts that share one block of memory: a C app has the rules, a Rust renderer draws
 with WebGL2 directly, and a plain JavaScript page has the menus and the input. It began as
 [awsm-template-simple-multithreaded-c](https://github.com/awsm-fun/awsm-template-simple-multithreaded-c).
+
+## This branch
+
+`single-threaded` is the version for games portals such as Poki and CrazyGames. All three parts run on the
+page's one thread, so it needs no special headers and works in any frame, on any web server. It also
+speaks to each portal's SDK, for ads and the like: [docs/portals.md](docs/portals.md).
+
+awsm.fun gets [`main`](https://github.com/awsm-fun/awsm-game-beampop), where the parts run side by side.
+The rules, the look and the sound are the same, so changes to those are made there and merged into
+this branch.
 
 ## The rules the code must keep
 
@@ -50,7 +60,7 @@ draw call an object, solid things first and nearest first; then bloom, then the 
 | `EXT_color_buffer_float` or `EXT_color_buffer_half_float` | It can't draw light brighter than white, so it says so and stops. This is the only one it needs |
 | `EXT_clip_control` | Depth is as fine as usual, instead of finest far away |
 | `EXT_texture_filter_anisotropic` | The floor's textures blur earlier in the distance |
-| `KHR_parallel_shader_compile` | The shaders still compile side by side where the driver does that, but the worker stands still while it waits for them. The page doesn't |
+| `KHR_parallel_shader_compile` | The shaders still compile side by side where the driver does that, but the page stands still while it waits for them |
 | `EXT_disjoint_timer_query_webgl2` | The stats panel shows `n/a` for the GPU, and the resolution follows the frame rate alone |
 | Four samples a pixel in 16-bit float pictures | The options offer no anti-aliasing |
 
@@ -60,8 +70,8 @@ has drawn everything for the first time. `tools/cloud/shot.mjs` asks in every fr
 ### Why raw WebGL2, and what the other branches are
 
 We built the same game, with the same page, rules, materials and look, with three different
-renderers, to compare them fairly. We decided to go with raw WebGL2, and that is what `main` has. All
-further work on the game happens here.
+renderers, to compare them fairly. We decided to go with raw WebGL2, and that is what `main` has, and
+this branch too.
 
 The other versions stay as they were, for reference. They don't get the changes made since:
 
@@ -115,10 +125,10 @@ release are separate). CI runs on Ubuntu.
 
 ```mermaid
 flowchart LR
-    DOM["main thread: dom/<br/>plain JavaScript"]
-    REN["render worker: renderer/<br/>Rust, WebGL2"]
-    APP["app worker: app/<br/>C23, Emscripten"]
-    subgraph BLOCK["bridge block, in the app's shared WebAssembly.Memory"]
+    DOM["page: dom/<br/>plain JavaScript"]
+    REN["renderer: renderer/<br/>Rust, WebGL2"]
+    APP["app: app/<br/>C23, Emscripten"]
+    subgraph BLOCK["bridge block, in the app's WebAssembly.Memory"]
         CLOCK["header: handshake, frame clock, section table"]
         SNAP["snapshot ring: a pose per slot, per step"]
         KEYS["ring: key events"]
@@ -132,31 +142,28 @@ flowchart LR
     APP --> CMDS --> REN
     APP --> EVENTS --> DOM
     APP --> SNAP --> REN
-    REN -- "frame time, wake" --> CLOCK --> APP
+    REN -- "frame time" --> CLOCK --> APP
     APP --> STATS
     REN --> STATS
     STATS --> DOM
 ```
 
-The layout is defined once, in `app/src/runtime/bridge.h`. `postMessage` is
-only used at start-up and for rare events such as a Settings change, never
-per frame.
+The layout is defined once, in `app/src/runtime/bridge.h`. The page and
+the renderer also send each other messages, but only at start-up and for rare
+events such as a Settings change, never per frame.
 
 * **The block lives in the C module's memory** because a wasm module can only
   address its own memory. The app is where you iterate, so it gets plain
   pointers; the page and the renderer use typed-array views.
-* **Two wasm modules**, so the app worker can be replaced on its own while the
-  renderer keeps running (the hot swap), and the renderer stays a
-  single-threaded module on stable Rust. The C side uses `-pthread` only to
-  get shared memory and atomics.
-* **The app never receives messages.** `app_run()` in
-  `app/src/runtime/web_main.c` never returns: it sleeps until a frame starts,
-  runs that frame's steps, and sleeps again. Everything reaches it through
-  the block.
+* **Two wasm modules**, so the app can be replaced on its own while the
+  renderer keeps running (the hot swap).
+* **The app never receives messages.** The renderer calls `app_frame()` in
+  `app/src/runtime/web_main.c` once a frame, and it runs that frame's steps.
+  Everything else reaches it through the block.
 
 ```
 app/src/game/                 every rule: balls, pole, waves, score, camera (C)
-app/src/runtime/              the step loop, and bridge.h: the contract between the threads
+app/src/runtime/              the step loop, and bridge.h: the contract between the parts
 app/tests/                    tests, and a bot that plays the game (test_bot.c)
 renderer/src/stage/           the look: meshes, GLSL materials, textures, effects (Rust)
 renderer/src/                 start-up, the frame loop, drawing (draw.rs), the bridge's other side
@@ -164,12 +171,14 @@ dom/game.js, dom/ui/          title, HUD, menus, input (plain JavaScript)
 dom/audio/                    what sounds when; mix.js has every level of the mix
 audio/                        renders the sounds in the page (Rust)
 media/live/audio/             the sounds and the music: two audio editor projects
-dom/runtime/                  boot, the workers; kit/ is awsm-renderer-kit's
+dom/portals/                  the games portals' SDKs, one small file each
+dom/runtime/                  boot, the app, the renderer; kit/ is awsm-renderer-kit's
 media/live/bundle/            scene.toml: the arena's size, the camera; the textures
 docs/design.md                the rules, and the tables the three parts share
 docs/look.md                  what it should look like
 docs/sound.md                 what it should sound like
-tools/                        dev server, checks, textures.py
+docs/portals.md               the games portals: packing, trying and submitting
+tools/                        dev server, checks, portals.mjs, textures.py
 ```
 
 ## One frame, start to finish
@@ -181,22 +190,21 @@ sequenceDiagram
     participant A as App
     Note over R: frame N starts (requestAnimationFrame)
     R->>B: store frame_time_us, bump frame_tick
-    B-->>A: wake (Atomics.notify)
+    R->>A: app_frame()
     A->>A: run the whole 1/120 s steps since frame N-1
     A->>B: publish one snapshot per step, stamped with its time
-    B-->>R: wake (the renderer waits for this, 3 ms at most)
-    A->>B: sleep on frame_tick (memory.atomic.wait32)
+    A-->>R: done
     R->>B: copy the two snapshots around (frame N time minus one step)
     R->>R: move the scene, interpolate (lerp + slerp), then draw
 ```
 
-This is Glenn Fiedler's ["Fix Your Timestep"](https://gafferongames.com/post/fix_your_timestep/)
-split across two threads. The app always steps 1/120 s at a time
+This is Glenn Fiedler's ["Fix Your Timestep"](https://gafferongames.com/post/fix_your_timestep/).
+The app always steps 1/120 s at a time
 (`APP_STEP_HZ` in `app/src/game/game.h`), as many steps as the time since
 the last frame pays for (`app/src/runtime/fixed_step.c`, gaps capped at
 100 ms), and stamps
-each snapshot with its moment on the frame clock. The renderer waits for them,
-so that a key shows in the first frame after it, and draws "this
+each snapshot with its moment on the frame clock. They run just before the
+drawing, so a key shows in the first frame after it. The renderer draws "this
 frame's time minus one step" between the two snapshots around it, so motion is
 even whether a frame got one step or two. If the app has not published that
 far, the renderer holds the newest snapshot and Stats counts a late frame
@@ -204,8 +212,7 @@ for the app.
 
 ## Day-to-day work
 
-Leave `task dev` running. It serves `dist/` with the headers shared memory
-needs, and four watchers each rebuild only their own part, so working on C
+Leave `task dev` running. It serves `dist/`, and four watchers each rebuild only their own part, so working on C
 never runs cargo.
 
 ```mermaid
@@ -215,7 +222,7 @@ flowchart LR
     SAVE --> WR["renderer/"] --> TR["task renderer:dev"]
     SAVE --> WD["dom/"] --> TD["task dom:build"]
     SAVE --> WM["media/"] --> TM["task media:build"]
-    TA -- "dist/app.stamp" --> SWAP["swap the app worker<br/>(no page reload)"]
+    TA -- "dist/app.stamp" --> SWAP["swap the app<br/>(no page reload)"]
     TR -- "dist/renderer.stamp" --> RELOAD["reload the page"]
     TD -- "dist/dom.stamp" --> RELOAD
     TM -- "dist/media.stamp" --> RELOAD
@@ -223,7 +230,7 @@ flowchart LR
 
 | You edit | What happens |
 | --- | --- |
-| `app/` | `task app:dev` (`wasm-dev` preset); only the app worker is swapped, 1 to 1.5 s after the save |
+| `app/` | `task app:dev` (`wasm-dev` preset); only the app is swapped, 1 to 1.5 s after the save |
 | `renderer/` | `task renderer:dev` (crate unoptimized, dependencies optimized, no wasm-opt); reload, 3 to 4 s after the save |
 | `dom/`, `media/` | `task dom:build` / `task media:build` (copies); reload |
 
@@ -240,7 +247,8 @@ context and the page stay, and so do effects that are still running.
 | --- | --- |
 | `task setup` | Check the toolchain, configure the C build so clangd works |
 | `task dev` | Build, serve at http://127.0.0.1:8000, rebuild what changed on every save |
-| `task build` | Release build of everything into a fresh `dist/` (`COI=0` leaves out the header shim) |
+| `task build` | Release build of everything into a fresh `dist/` |
+| `task portals` | Release build, then a zip for each games portal in `dist-portals/` ([docs/portals.md](docs/portals.md)) |
 | `task serve` | Release build, then serve it (no watching) |
 | `task test` | Build and run the app tests under node, including the bridge layout check |
 | `task editors` | Run the servers that connect Claude Code to [scene.awsm.fun](https://scene.awsm.fun) and [audio.awsm.fun](https://audio.awsm.fun) (`.mcp.json` points at them) |
@@ -255,16 +263,9 @@ context and the page stay, and so do effects that are still running.
 
 ## Deploying
 
-The game goes to [awsm.fun/games](https://awsm.fun/games) through the `main-site` repo, which has the
-tasks and the keys for it. There, `task cdn:publish -- beam-pop`:
-
-1. finds this repo next to it, at `../games/beam-pop`. The folder has to have that name, which is the
-   `slug` in `meta.json`
-2. runs `task build` here, as it is on disk, so be on an up-to-date `main`
-3. uploads `dist/` and `meta.json` to `cdn.awsm.fun`, and puts the site online again with the game in it
-
-`meta.json` is the game's card on the site. The picture that shows when somebody shares the link is
-`site/assets/share/beam-pop.jpg` in `main-site`. On the site the game runs in a frame.
+This branch goes to games portals: [docs/portals.md](docs/portals.md) says how. The game on
+[awsm.fun/games](https://awsm.fun/games) comes from `main`, and the README there has the steps. They
+publish what is on disk, so switch back to `main` first.
 
 ## Limitations
 
@@ -282,4 +283,3 @@ Licensed under either the MIT licence (`LICENSE-MIT`) or the Apache Licence
 | Path | What | Licence |
 | --- | --- | --- |
 | `dom/assets/fonts/` | Exo 2 and Montserrat | OFL-1.1 (texts next to them) |
-| `tools/coi-serviceworker.js` | coi-serviceworker v0.1.7 | MIT |

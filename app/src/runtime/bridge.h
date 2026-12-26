@@ -1,17 +1,16 @@
 // RUNTIME: shared by every game; your game goes in app/src/game/ and dom/game.js
 //
-// bridge.h — THE contract between the three threads. Start reading here.
+// bridge.h — THE contract between the three parts. Start reading here.
 //
-//   dom/       main thread, plain JS     reads + writes through typed-array views
-//   renderer/  render worker, Rust       reads + writes through typed-array views
-//   app/       app worker, C (this side) reads + writes through plain pointers
+//   dom/       the page, plain JS   reads + writes through typed-array views
+//   renderer/  the renderer, Rust   reads + writes through typed-array views
+//   app/       the app, C (here)    reads + writes through plain pointers
 //
-// The "bridge block" is one contiguous region inside the APP module's linear
-// memory. That memory is a shared WebAssembly.Memory, so its SharedArrayBuffer
-// can be handed to the other two threads. A wasm module can only dereference
-// its own memory, which is why the block lives here: the app (where you
-// iterate) touches it with zero copies, and the other threads go through
-// views.
+// All three run on the page's one thread. The "bridge block" is one contiguous
+// region inside the APP module's linear memory. A wasm module can only
+// dereference its own memory, which is why the block lives here: the app
+// (where you iterate) touches it with zero copies, and the other two go
+// through views of its ArrayBuffer.
 //
 // This header is the single source of truth for the layout. It has two
 // hand-written mirrors, `renderer/src/bridge.rs` and `dom/runtime/bridge.js`,
@@ -42,7 +41,7 @@
 //                                       "load the scene again"
 //                      app → dom        app events, for the page to show
 //
-// ── How the threads stay out of each other's way (no locks anywhere) ───────
+// ── Who writes what ─────────────────────────────────────────────────────────
 //
 //   * Every field marked `_Atomic` is read and written with atomic operations
 //     by all three sides (`Atomics.*` in JavaScript).
@@ -53,8 +52,7 @@
 //   * Each ring has exactly ONE producer and ONE consumer. The producer owns
 //     `head`, the consumer owns `tail`. Both only ever count up; the slot of
 //     record n is `n & (capacity - 1)`.
-//   * The only blocking wait anywhere is the app sleeping on `frame_tick`
-//     between frames.
+//   * Nothing ever waits: whoever runs, runs to the end of its turn.
 //
 // ── Frame pacing ───────────────────────────────────────────────────────────
 //
@@ -64,13 +62,11 @@
 // readings by their signed difference, `(int32_t)(a - b)`.
 //
 //   1. At the START of each frame the renderer stores the frame's time in
-//      `frame_time_us`, then bumps `frame_tick` and wakes the app.
+//      `frame_time_us`, then bumps `frame_tick` and calls the app.
 //   2. The app runs as many fixed steps as the time since the previous frame
 //      pays for (fixed_step.c) and publishes a snapshot per step. Each
-//      snapshot carries the frame-clock time its step stands for, and
-//      publishing it wakes the renderer.
-//   3. The renderer waits for that, which takes a fraction of a millisecond
-//      (and 3 at most), and draws the moment "this frame's time − one step",
+//      snapshot carries the frame-clock time its step stands for.
+//   3. The renderer then draws the moment "this frame's time − one step",
 //      interpolating between the two snapshots around it. So a key is on
 //      screen with the first frame that starts after it. That moment moves
 //      forward by exactly the time between frames, so motion is even however
@@ -173,7 +169,7 @@ typedef struct bridge_header {
 // ── Stats (counters for the page's stats panel) ────────────────────────────
 //
 // Every field is a running total that wraps at 2^32. The page samples them
-// once a second and shows the differences, so no thread ever resets one.
+// once a second and shows the differences, so nobody ever resets one.
 
 typedef struct bridge_stats {
     // Written by the app.
@@ -300,7 +296,7 @@ typedef struct bridge_ring {
 // two views of the same 14 payload words.
 typedef struct bridge_record {
     uint32_t type; //  0  one of the BRIDGE_EV_ / SCENE_ / CMD_ / APP_ types below
-    uint32_t step; //  4  the app step it was written in (0 from the other threads)
+    uint32_t step; //  4  the app step it was written in (0 from the other parts)
     union {
         uint32_t u[14];
         float f[14];
@@ -427,11 +423,10 @@ static_assert((BRIDGE_SNAPSHOT_COUNT & (BRIDGE_SNAPSHOT_COUNT - 1u)) == 0, "powe
 static_assert((BRIDGE_RING_CAPACITY & (BRIDGE_RING_CAPACITY - 1u)) == 0, "power of two");
 
 // ═══ C API (bridge.c) ══════════════════════════════════════════════════════
-// Everything above is the wire format, which the other two threads mirror.
+// Everything above is the wire format, which the other two parts mirror.
 // Everything below is how C code on the app side uses the block.
 
-// Every section starts on a 64-byte boundary (a cache line), so one thread
-// writing its section does not slow down a thread reading the next one.
+// Every section starts on a 64-byte boundary (a cache line).
 #define BRIDGE_ALIGN 64u
 
 // ── The block ──
@@ -505,14 +500,8 @@ uint32_t bridge_frame_tick(bridge_header *bridge);
 // The frame time stored with the latest tick (frame clock, microseconds).
 uint32_t bridge_frame_time(bridge_header *bridge);
 
-// Sleeps until `frame_tick` differs from `last` (the renderer started a
-// frame) and returns the new value. A real blocking wait, which browsers only
-// allow on a worker. Returns at once if the tick has already moved on.
-uint32_t bridge_wait_frame(bridge_header *bridge, uint32_t last);
-
-// The renderer's half of that handshake: store the frame time, bump the tick,
-// wake the app. The real renderer does this from Rust; the tests call it to
-// stand in for one.
+// How the renderer starts a frame: store its time, bump the tick. The real
+// renderer does this from Rust; the tests call it to stand in for one.
 void bridge_signal_frame(bridge_header *bridge, uint32_t time_us);
 
 #endif // BRIDGE_H

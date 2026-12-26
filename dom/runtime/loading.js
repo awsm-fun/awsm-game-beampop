@@ -86,7 +86,7 @@ export function showErrors(lines) {
   if (lines.length > 0) document.body.dataset.phase = 'error';
 }
 
-// The page cannot run at all (no cross-origin isolation, no WebGL2, …): say so
+// The page cannot run at all (no WebGL2, …): say so
 // in words anyone can use, with the reason below for whoever can fix it.
 export function fatal(message, { title = "Beampop can't start here", help } = {}) {
   loadingLog(`FATAL: ${message}`);
