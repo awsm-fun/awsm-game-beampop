@@ -238,10 +238,16 @@ device and the page stay, and so do effects that are still running.
 
 ## Licences and credits
 
-Licensed under either the MIT licence (`LICENSE-MIT`) or the Apache Licence
-2.0 (`LICENSE-APACHE`), at your option. Third-party pieces in the repository:
+Copyright 2022-2026 David Komer. The code is here to be read, and you may run it for yourself, for
+anything that isn't commercial. You may not change it, pass it on or make money with it: that is the
+[PolyForm Strict License 1.0.0](LICENSE.md). For anything else, please ask.
+
+Versions from before this licence came with the MIT and Apache 2.0 licences, and still do.
+
+These pieces of the repository keep licences of their own:
 
 | Path | What | Licence |
 | --- | --- | --- |
+| `dom/runtime/kit/` | the page's side of [awsm-renderer-kit](https://github.com/awsm-fun/awsm-renderer-kit) | MIT OR Apache-2.0 |
 | `dom/assets/fonts/` | Exo 2 and Montserrat | OFL-1.1 (texts next to them) |
 | `tools/coi-serviceworker.js` | coi-serviceworker v0.1.7 | MIT |
